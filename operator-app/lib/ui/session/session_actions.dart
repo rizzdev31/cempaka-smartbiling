@@ -797,25 +797,47 @@ class _CheckoutDialogState extends State<_CheckoutDialog> {
     super.dispose();
   }
 
+  /// Masih ada yang harus dibayar saat checkout?
+  ///
+  /// Prepaid yang lunas di depan lalu pulang lebih awal tidak menyisakan
+  /// apa pun — sisa waktunya hangus, bukan ditagih (DEC-024).
+  bool get _adaTagihan => widget.session.totals.balanceDue > 0;
+
   Future<void> _submit() async {
     setState(() => _referenceError = null);
 
-    if (_method.requiresReference && _reference.text.trim().isEmpty) {
+    if (_adaTagihan &&
+        _method.requiresReference &&
+        _reference.text.trim().isEmpty) {
       setState(() => _referenceError = 'Nomor referensi QRIS wajib diisi.');
       return;
     }
 
     try {
       final result = await widget.ctrl.checkout(
-        payments: [
-          (
-            method: _method,
-            amount: widget.session.totals.balanceDue,
-            reference: _reference.text.trim().isEmpty
-                ? null
-                : _reference.text.trim(),
-          ),
-        ],
+        /*
+         * Tanpa sisa tagihan, daftar pembayaran dikirim KOSONG.
+         *
+         * Sebelumnya selalu dikirim satu baris berisi `balanceDue`, dan saat
+         * nilainya nol server menolaknya dengan 422: `payments.*.amount`
+         * bernilai minimal 1. Akibatnya sesi Prepaid yang sudah lunas tidak
+         * bisa ditutup sama sekali — persis kejadian paling biasa di rental,
+         * customer pulang sebelum waktunya habis.
+         *
+         * Server memang mengizinkan daftar kosong; pesan validasinya sendiri
+         * berbunyi "boleh kosong".
+         */
+        payments: _adaTagihan
+            ? [
+                (
+                  method: _method,
+                  amount: widget.session.totals.balanceDue,
+                  reference: _reference.text.trim().isEmpty
+                      ? null
+                      : _reference.text.trim(),
+                ),
+              ]
+            : const [],
         idempotencyKey: _intentKey,
       );
       if (!mounted) return;
@@ -868,6 +890,19 @@ class _CheckoutDialogState extends State<_CheckoutDialog> {
                 emphasize: true,
                 amountColor: AppColors.tertiaryContainer,
               ),
+              /*
+                 Pemilih metode hanya muncul kalau ada yang dibayar.
+                 Meminta operator memilih "Tunai" untuk menerima Rp 0 adalah
+                 pertanyaan yang tidak punya jawaban benar.
+              */
+              if (!_adaTagihan) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Tidak ada sisa tagihan. Sesi tinggal ditutup.',
+                  style: AppTypography.bodyMd
+                      .copyWith(color: AppColors.secondary),
+                ),
+              ] else ...[
               const SizedBox(height: AppSpacing.md),
               Text('Metode', style: AppTypography.bodyLg),
               const SizedBox(height: AppSpacing.sm),
@@ -896,6 +931,7 @@ class _CheckoutDialogState extends State<_CheckoutDialog> {
                     errorText: _referenceError,
                   ),
                 ),
+              ],
               ],
             ],
           ),

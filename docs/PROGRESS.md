@@ -4862,3 +4862,49 @@ endpoint API menjawab 200 dan aplikasi operator di Chrome memuat 6 station.
 `Access-Control-Expose-Headers` benar-benar sampai ke client.
 
 **Next step** — tidak ada yang tertahan.
+
+---
+
+### 2026-11-15 — Sesi lunas tidak bisa ditutup: 422 di checkout
+
+**Laporan user** — customer non-member pulang sebelum waktunya habis, sesi mau
+diselesaikan:
+
+```
+POST /api/v1/sessions/{id}/checkout 422 (Unprocessable Content)
+```
+
+**Sebab — di sisi Flutter, bukan server.** `_CheckoutDialog._submit()` selalu
+mengirim **tepat satu** baris pembayaran berisi `balanceDue`. Untuk Prepaid
+yang sudah lunas di depan nilainya **0**, dan `CheckoutRequest` menolaknya:
+`payments.*.amount` wajib `min:1`.
+
+Dibuktikan dengan memanggil endpoint yang sama lewat curl memakai
+`{"payments":[]}` — **berhasil**, sesi langsung `COMPLETED`. Server memang
+mengizinkan daftar kosong; pesan validasinya sendiri berbunyi "boleh kosong".
+
+Ini bukan kasus pinggiran: Prepaid dibayar di depan, dan customer yang pulang
+lebih awal tidak menyisakan tagihan apa pun — sisa waktunya hangus, bukan
+ditagih (DEC-024). Jadi **setiap** sesi Prepaid yang selesai tanpa tambahan
+F&B akan menabraknya.
+
+**Files changed** — `lib/ui/session/session_actions.dart`,
+`test/checkout_lunas_test.dart` (baru).
+
+Perbaikannya: tanpa sisa tagihan, daftar pembayaran dikirim kosong. Pemilih
+metode dan validasi referensi QRIS juga disembunyikan — meminta operator
+memilih "Tunai" untuk menerima Rp 0 adalah pertanyaan yang tidak punya
+jawaban benar. Diganti satu baris: "Tidak ada sisa tagihan. Sesi tinggal
+ditutup."
+
+**Tests** — Flutter **262/262 lulus** (dari 260; +2). Test barunya memakai
+`FakeBillingRepository` untuk membuat sesi Prepaid, membayarnya penuh, lalu
+memompa dialog dan **merekam apa yang benar-benar dikirim** ke `checkout`.
+
+Dua jebakan yang ditemukan saat menulisnya, dicatat sebagai komentar di test:
+`pumpAndSettle()` menggantung selamanya karena `AsyncButton` memutar
+`CircularProgressIndicator` yang animasinya tidak pernah berhenti; dan setup
+repository wajib dibungkus `tester.runAsync()` karena `testWidgets` berjalan
+di zona FakeAsync sementara fake repository memakai `Future.delayed`.
+
+**Next step** — tidak ada yang tertahan.
