@@ -4824,3 +4824,41 @@ lalu `pair: 200` dengan `device_token` terbaca utuh.
 
 **Next step** — OD-037 (pemulihan pairing yatim) jadi jauh lebih jarang
 terpicu, tapi belum hilang: koneksi putus di tengah tetap mungkin.
+
+---
+
+### 2026-11-15 — 500 di `/shifts/current`: migration tertinggal setelah pull
+
+**Gejala** — operator app berhenti memuat, konsol Chrome:
+
+```
+GET /api/v1/shifts/current 500
+SQLSTATE[42S02]: Table 'cempaka_billing.cash_expenses' doesn't exist
+```
+
+**Sebab** — kelalaian saat sinkronisasi 15 Nov. `migrate:fresh --seed`
+dijalankan **sebelum** folder ini di-fast-forward ke `origin/main`, dan dua
+migration yang ikut tertarik tidak pernah dijalankan:
+`create_cash_expenses_table` (DEC-046) dan `add_unit_hpp_to_fnb_order_items`
+(DEC-050).
+
+**Kenapa test tidak menangkapnya** — `phpunit.xml` memakai
+`cempaka_billing_test` dengan `RefreshDatabase`, jadi skema test selalu
+dibangun ulang dari berkas migration. 525 test lulus sementara database kerja
+ketinggalan dua tabel. Ini kelas bug yang **tidak bisa** ditangkap test, dan
+akan terulang setiap orang menarik perubahan skema.
+
+**Yang dikerjakan** — `php artisan migrate` (bukan `migrate:fresh`: ada shift
+berjalan dan pairing TV yang tidak boleh hilang). Lalu diverifikasi sembilan
+endpoint API menjawab 200 dan aplikasi operator di Chrome memuat 6 station.
+
+`SYNC.md` diberi peringatan di bagian atas: wajib `migrate` setiap habis
+`git pull`, dengan gejalanya dicantumkan supaya dikenali tanpa menebak.
+
+**Tests** — backend **525/525 lulus**.
+
+**Ikut terbukti di browser** — status bar operator app kini menulis
+**"jam: sinkron"**, bukan "belum sinkron". Perbaikan
+`Access-Control-Expose-Headers` benar-benar sampai ke client.
+
+**Next step** — tidak ada yang tertahan.

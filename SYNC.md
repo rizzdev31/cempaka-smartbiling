@@ -175,6 +175,30 @@ Lalu buka `http://localhost:8000/admin`.
 
 ---
 
+## ⚠️ `php artisan migrate` wajib setiap habis `git pull`
+
+Test backend memakai database terpisah yang dibangun ulang tiap kali
+dijalankan, jadi **525 test bisa lulus sementara database kerja Anda
+ketinggalan migration**. Gejalanya bukan pesan yang jelas:
+
+```
+SQLSTATE[42S02]: Base table or view not found: 1146
+Table 'cempaka_billing.cash_expenses' doesn't exist
+```
+
+lalu `GET /shifts/current` menjawab 500 dan aplikasi operator berhenti
+memuat apa pun. Terjadi 15 Nov setelah menarik 60 commit: `cash_expenses`
+(DEC-046) dan kolom HPP (DEC-050) belum pernah dijalankan.
+
+```bash
+cd backend && /c/php84/php.exe artisan migrate
+```
+
+Pakai `migrate`, **bukan** `migrate:fresh` — yang kedua menghapus semua data,
+termasuk shift yang sedang berjalan.
+
+---
+
 ## ⚠️ `npm run build` wajib di setiap mesin — dan sekarang jalan tanpa internet
 
 `backend/public/build` ada di `.gitignore`, jadi aset Admin Web tidak ikut
