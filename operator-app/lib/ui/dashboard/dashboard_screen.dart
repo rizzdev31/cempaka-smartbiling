@@ -94,6 +94,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final c = SessionDetailController(
       context.read<BillingRepository>(),
       sessionId,
+      tvSync: context.read<TvSyncService>(),
     );
     await c.load();
     return c;

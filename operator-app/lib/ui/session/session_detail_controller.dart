@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../../domain/errors/api_error.dart';
 import '../../domain/models/enums.dart';
 import '../../domain/models/models.dart';
+import '../../data/tv/tv_sync_service.dart';
 import '../../domain/repositories/billing_repository.dart';
 
 /// State satu sesi.
@@ -12,9 +13,14 @@ import '../../domain/repositories/billing_repository.dart';
 /// perintah dan menyimpan hasilnya. Satu-satunya "logika" di sini adalah
 /// pembuatan `Idempotency-Key` per niat aksi (kontrak §3).
 class SessionDetailController extends ChangeNotifier {
-  SessionDetailController(this._repo, this.sessionId);
+  SessionDetailController(this._repo, this.sessionId, {TvSyncService? tvSync})
+      : _tvSync = tvSync;
 
   final BillingRepository _repo;
+
+  /// Pengirim keadaan ke TV. Null berarti kontrol TV tidak aktif —
+  /// layar detail tetap berfungsi penuh tanpanya.
+  final TvSyncService? _tvSync;
   final String sessionId;
   static const _uuid = Uuid();
 
@@ -73,6 +79,20 @@ class SessionDetailController extends ChangeNotifier {
   void _apply(Session s) {
     _session = s;
     notifyListeners();
+
+    /*
+     * TV ikut diperbarui SETIAP mutasi, dari satu tempat.
+     *
+     * Sebelumnya hanya dashboard yang mendorong ke TV, lewat `refresh()`.
+     * Akibatnya: customer membayar, operator masih di layar detail, dan TV
+     * tetap menampilkan "Menunggu pembayaran" sampai ada yang menekan
+     * tombol kembali. Dari sisi customer, TV-nya macet — padahal uangnya
+     * sudah masuk.
+     *
+     * Tidak di-`await`: TV yang lambat atau mati tidak boleh menahan layar
+     * operator. Kegagalannya muncul di layar Status TV, bukan di sini.
+     */
+    _tvSync?.pushSession(s);
   }
 
   // ── Aksi ──────────────────────────────────────────────────────────

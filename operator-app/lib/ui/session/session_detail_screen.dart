@@ -7,6 +7,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/util/format.dart';
 import '../../domain/models/enums.dart';
 import '../../domain/models/models.dart';
+import '../../data/tv/tv_sync_service.dart';
 import '../../domain/repositories/billing_repository.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/countdown_text.dart';
@@ -28,7 +29,11 @@ class SessionDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (ctx) =>
-          SessionDetailController(ctx.read<BillingRepository>(), sessionId)
+          SessionDetailController(
+            ctx.read<BillingRepository>(),
+            sessionId,
+            tvSync: ctx.read<TvSyncService>(),
+          )
             ..load(),
       child: const _SessionDetailBody(),
     );

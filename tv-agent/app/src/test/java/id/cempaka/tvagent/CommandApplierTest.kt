@@ -308,4 +308,28 @@ class CommandApplierTest {
         assertFalse(applier.apply(AgentCommand.IntroFinished()))
         assertFalse(applier.apply(AgentCommand.HdmiSignalDetected()))
     }
+
+    @Test
+    fun `menunggu bayar lalu dibayar memutar video pembuka`() {
+        /*
+         * Alur paling biasa di kasir, dan paling mudah salah: sesi Prepaid
+         * dibuat lebih dulu dalam keadaan menunggu bayar, baru dibayar.
+         * Keduanya memakai session_id YANG SAMA.
+         *
+         * Kalau aturan "jangan putar ulang video untuk sesi yang sama"
+         * ditulis terlalu longgar, pembayaran tidak akan memicu apa pun dan
+         * TV tertinggal di layar menunggu — customer sudah bayar, layar
+         * tidak berubah.
+         */
+        store.onPaired("tok", "ST01")
+
+        applier.apply(session(pending = true))
+        assertEquals(DisplayMode.PENDING_PAYMENT, store.current.mode)
+        assertEquals(StartupPhase.NONE, store.current.phase)
+
+        applier.apply(session(pending = false))
+
+        assertEquals(DisplayMode.TIMER, store.current.mode)
+        assertEquals(StartupPhase.INTRO, store.current.phase)
+    }
 }

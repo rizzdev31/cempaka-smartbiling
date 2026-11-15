@@ -4908,3 +4908,50 @@ repository wajib dibungkus `tester.runAsync()` karena `testWidgets` berjalan
 di zona FakeAsync sementara fake repository memakai `Future.delayed`.
 
 **Next step** — tidak ada yang tertahan.
+
+---
+
+### 2026-11-15 — TV tertinggal di "Menunggu pembayaran" setelah customer bayar
+
+**Laporan user** — sudah membayar, tapi operator terlihat macet dan TV masih
+menampilkan keadaan lama. Layar TV dipotret: **"Menunggu pembayaran · Walk-in"
+di ST01**, padahal `sessions` di backend sudah `ACTIVE`.
+
+**Sebab** — hanya `DashboardController` yang punya `TvSyncService`, dan
+pendorongan ke TV hanya terjadi di dalam `refresh()`. `SessionDetailController`
+tidak punya akses sama sekali.
+
+Jadi setiap mutasi dari layar detail — **bayar, extend, swap, F&B, checkout** —
+baru sampai ke TV ketika operator kebetulan kembali ke dashboard dan memicu
+`refresh()`. Operator yang tetap di layar detail melihat TV diam, dan dari
+sisi customer itu terbaca sebagai macet. Padahal uangnya sudah masuk.
+
+**Files changed**
+- `lib/data/tv/tv_sync_service.dart` — `pushSession(Session)` baru
+- `lib/ui/session/session_detail_controller.dart` — menerima `TvSyncService`,
+  mendorong di `_apply()`
+- `lib/ui/dashboard/dashboard_screen.dart`, `lib/ui/session/session_detail_screen.dart`
+  — menyuntikkan `TvSyncService`
+- `tv-agent/.../CommandApplierTest.kt` — test transisi
+
+`pushSession(Session)` ada karena `syncAll` butuh daftar `Station` yang hanya
+dipegang dashboard, sementara layar detail memegang `Session`. Di dalamnya
+`Session` dibungkus jadi `Station` seadanya supaya memakai **ulang**
+`_syncStation` — pembandingan sidik, penandaan in-flight, dan pemetaan error
+tetap tinggal di satu tempat.
+
+Pendorongan dipasang di `_apply()`, satu-satunya corong hasil mutasi, jadi
+semua aksi tercakup tanpa ada yang bisa terlewat. **Tidak di-`await`**: TV
+yang lambat atau mati tidak boleh menahan layar operator; kegagalannya muncul
+di layar Status TV.
+
+**Tests** — Flutter **262/262 lulus**. TV Agent **56/56** (dari 55).
+
+Test TV Agent baru mengunci transisi yang persis dialami user: sesi dibuat
+menunggu bayar, lalu dibayar, dengan `session_id` **yang sama**. Kalau aturan
+"jangan putar ulang video untuk sesi yang sama" ditulis terlalu longgar,
+pembayaran tidak memicu apa pun dan TV tertinggal di layar menunggu.
+
+**Known issues** — tidak ada yang baru.
+
+**Next step** — tidak ada yang tertahan.

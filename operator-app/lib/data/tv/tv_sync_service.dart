@@ -86,6 +86,52 @@ class TvSyncService extends ChangeNotifier {
     await Future.wait(futures);
   }
 
+  /// Dorong keadaan satu sesi ke TV-nya, langsung dari objek [Session].
+  ///
+  /// ## Kenapa ini ada selain [syncAll]
+  ///
+  /// `syncAll` butuh daftar [Station], dan daftar itu hanya dipegang
+  /// dashboard. Layar detail sesi memegang [Session] — jadi sebelum ini,
+  /// setiap mutasi dari layar detail (bayar, extend, F&B, checkout) baru
+  /// sampai ke TV ketika operator kebetulan kembali ke dashboard dan
+  /// memicu `refresh()`.
+  ///
+  /// Akibatnya terlihat di lapangan: customer membayar, operator masih di
+  /// layar detail, dan TV tetap menampilkan "Menunggu pembayaran" sampai
+  /// ada yang menekan tombol kembali. Dari sisi customer, TV-nya macet.
+  Future<void> pushSession(Session session) async {
+    final stationId = session.station.id;
+    final link = _store.forStation(stationId);
+    if (link == null) return;
+
+    /*
+     * Dibungkus jadi Station seadanya supaya memakai ULANG `_syncStation`:
+     * pembandingan sidik, penandaan in-flight, dan pemetaan error semuanya
+     * tinggal di satu tempat. Menyalin logikanya ke sini berarti dua jalur
+     * yang akan melenceng pada perubahan pertama.
+     *
+     * Field di luar yang dibaca `_fingerprint` dan `_syncStation` tidak
+     * dipakai, jadi diisi nilai yang jujur-jujur saja.
+     */
+    await _syncStation(
+      Station(
+        id: stationId,
+        code: session.station.code,
+        name: session.station.name,
+        status: StationMasterStatus.active,
+        session: StationSessionSummary(
+          id: session.id,
+          status: session.status,
+          mode: session.mode,
+          customerLabel: session.customer?.name ?? session.customerName,
+          startedAt: session.startedAt,
+          endAt: session.endAt,
+          balanceDue: session.totals.balanceDue,
+        ),
+      ),
+    );
+  }
+
   /// Paksa kirim ulang untuk satu station, melewati pembandingan sidik.
   ///
   /// Dipakai setelah TV dipasangkan, dan saat operator menekan "Kirim ulang"
