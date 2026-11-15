@@ -318,6 +318,42 @@ class LocalHttpCommandSource(
         addHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         addHeader("Access-Control-Allow-Headers", "Content-Type, X-Agent-Token")
         addHeader("Cache-Control", "no-store")
+
+        /*
+         * Keep-alive DIMATIKAN — dan ini memperbaiki bug yang mahal.
+         *
+         * NanoHTTPD dijalankan dengan SOCKET_READ_TIMEOUT 5 detik: koneksi
+         * yang menganggur lebih dari itu ditutup server. Tapi setiap
+         * response menulis `Connection: keep-alive`, sehingga browser
+         * menyimpannya di pool jauh lebih lama dan memakainya kembali.
+         *
+         * Urutan yang terjadi di lapangan:
+         *
+         *   1. operator menekan "Cek"      -> GET /health, koneksi disimpan
+         *   2. operator mengetik kode      -> lebih dari 5 detik, server
+         *                                     menutup koneksi itu diam-diam
+         *   3. operator menekan "Pasangkan"-> POST /pair dikirim lewat
+         *                                     koneksi yang sudah mati
+         *
+         * Hasilnya `ERR_INVALID_HTTP_RESPONSE` di browser. Dan karena POST
+         * tidak idempotent, Chrome TIDAK mengulanginya di koneksi baru —
+         * padahal request-nya kadang sempat sampai dan TV benar-benar
+         * terpasang. Itu sumber keadaan "TV terhubung tapi operator bilang
+         * belum", yang kemudian buntu karena kode pairing sekali pakai.
+         *
+         * Keep-alive tidak memberi manfaat apa pun di sini: ini kanal
+         * kendali dengan beberapa request pendek, bukan pemuatan halaman
+         * berisi puluhan aset.
+         */
+        /*
+         * Header-nya ditulis EKSPLISIT, bukan lewat `setKeepAlive(false)`
+         * saja: NanoHTTPD menimpa nilai itu dari header `Connection` milik
+         * request tepat sebelum mengirim. Yang dihormatinya hanya header
+         * yang sudah ada — `send()` menulis versinya sendiri hanya kalau
+         * `getHeader("connection")` masih null.
+         */
+        setKeepAlive(false)
+        addHeader("Connection", "close")
     }
 
     companion object {

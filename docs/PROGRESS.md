@@ -4771,3 +4771,56 @@ kini menjawab `Access-Control-Expose-Headers: X-Server-Time`.
 - Tombol **Cari otomatis** dan **Pindai** tetap tidak berfungsi di Chrome.
 
 **Next step** — jawab OD-037 kalau ini terjadi lagi di lapangan.
+
+---
+
+### 2026-11-15 — `ERR_INVALID_HTTP_RESPONSE` saat pairing: keep-alive basi
+
+**Laporan user** — konsol Chrome saat menekan "Pasangkan":
+
+```
+POST http://127.0.0.1:8787/pair net::ERR_INVALID_HTTP_RESPONSE
+```
+
+**Bukan response yang rusak.** Diperiksa mentah-mentah dengan `curl -i`:
+status line, header, dan `Content-Length` semuanya benar, dan `fetch()` dari
+browser ke endpoint yang sama **berhasil** kalau dipanggil langsung.
+
+**Yang rusak koneksinya.** NanoHTTPD dijalankan dengan `SOCKET_READ_TIMEOUT`
+5 detik, tapi setiap response menulis `Connection: keep-alive`. Browser
+menyimpan koneksi itu di pool jauh lebih lama daripada 5 detik.
+
+Direproduksi persis di browser:
+
+```js
+await fetch('/health');                  // 200, koneksi masuk pool
+await new Promise(r => setTimeout(r, 7000));   // operator mengetik kode
+await fetch('/pair', {method:'POST', ...});    // TypeError: Failed to fetch
+```
+
+Urutan di lapangan sama: tekan **Cek** → ketik kode (lebih dari 5 detik) →
+tekan **Pasangkan**, lewat koneksi yang sudah ditutup server.
+
+**Kenapa ini yang membuat pairing buntu.** POST tidak idempotent, jadi Chrome
+**tidak** mengulanginya di koneksi baru. Tapi request-nya kadang sempat sampai
+dan TV benar-benar terpasang — menghasilkan persis keadaan "TV terhubung tapi
+operator bilang belum" yang dilaporkan sebelumnya. Lalu buntu, karena kode
+pairing sekali pakai.
+
+**Files changed** — `LocalHttpCommandSource.kt` (`cors()`).
+
+`setKeepAlive(false)` saja **tidak cukup**: NanoHTTPD menimpa nilai itu dari
+header `Connection` milik request tepat sebelum mengirim, dan hanya
+menghormati header yang sudah ada. Jadi header-nya ditulis eksplisit.
+Diverifikasi: tepat satu `Connection: close` di response.
+
+Keep-alive tidak memberi manfaat di sini — ini kanal kendali dengan beberapa
+request pendek, bukan halaman berisi puluhan aset.
+
+**Tests** — TV Agent **55/55 lulus**.
+
+**Manual test** — skenario di atas diulang setelah perbaikan: `health: 200`
+lalu `pair: 200` dengan `device_token` terbaca utuh.
+
+**Next step** — OD-037 (pemulihan pairing yatim) jadi jauh lebih jarang
+terpicu, tapi belum hilang: koneksi putus di tengah tetap mungkin.
