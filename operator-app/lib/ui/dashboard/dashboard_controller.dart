@@ -29,6 +29,16 @@ class DashboardController extends ChangeNotifier {
 
   List<Station> _stations = const [];
   List<Package> _packages = const [];
+
+  /// Registry TV milik server, dikunci `stationId`.
+  ///
+  /// `GET /stations` sudah membawa `device` (status + jam terakhir terlihat),
+  /// tapi TANPA `device_uid` — jadi dari situ hanya bisa diketahui "station
+  /// ini punya TV", bukan "terikat ke TV yang mana". Perbedaan itu penting:
+  /// tablet yang mengendalikan TV yang tidak diakui server untuk station itu
+  /// akan mengirim perintah ke layar yang salah, dan tidak ada gejalanya
+  /// selain customer yang bingung.
+  Map<String, Device> _serverDevices = const {};
   int _fnbActionable = 0;
   Shift? _currentShift;
   bool _loading = false;
@@ -40,6 +50,9 @@ class DashboardController extends ChangeNotifier {
 
   List<Station> get stations => _stations;
   List<Package> get packages => _packages;
+
+  /// TV yang diakui server untuk station ini, atau `null` kalau belum ada.
+  Device? serverDeviceFor(String stationId) => _serverDevices[stationId];
   bool get loading => _loading;
   Object? get error => _error;
 
@@ -157,11 +170,20 @@ class DashboardController extends ChangeNotifier {
           FnbOrderStatus.processing,
         }),
         _repo.fetchCurrentShift(),
+        _devicesOrNull(),
       ]);
       _stations = results[0] as List<Station>;
       _packages = results[1] as List<Package>;
       _fnbActionable = (results[2] as List<FnbOrder>).length;
       _currentShift = results[3] as Shift?;
+
+      final devices = results[4] as DeviceList?;
+      if (devices != null) {
+        _serverDevices = {
+          for (final d in devices.devices)
+            if (d.station != null) d.station!.id: d,
+        };
+      }
       _error = null;
 
       // TV disamakan dengan keadaan station terkini. Dijalankan tanpa
@@ -173,6 +195,24 @@ class DashboardController extends ChangeNotifier {
     } finally {
       _loading = false;
       notifyListeners();
+    }
+  }
+
+  /// Registry TV, dan `null` kalau gagal.
+  ///
+  /// Kegagalannya SENGAJA tidak dilempar: status TV adalah informasi
+  /// tambahan, bukan prasyarat untuk melayani customer. Kalau dibiarkan
+  /// masuk ke `Future.wait` tanpa penjaga ini, satu endpoint TV yang error
+  /// akan menjatuhkan seluruh dashboard — station, paket, shift, semuanya —
+  /// dan operator tidak bisa membuka sesi sama sekali.
+  ///
+  /// Registry lama dipertahankan saat gagal, bukan dikosongkan: pemetaan
+  /// station↔TV tidak berubah hanya karena satu permintaan gagal.
+  Future<DeviceList?> _devicesOrNull() async {
+    try {
+      return await _repo.fetchDevices();
+    } catch (_) {
+      return null;
     }
   }
 

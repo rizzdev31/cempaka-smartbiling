@@ -2466,3 +2466,70 @@ ditolak 409.
   sah), station itu **tidak bisa dipulihkan tanpa membedah database**.
   Perlu diputuskan: endpoint pencabutan untuk OWNER/ADMIN, atau tombol di
   Admin Web, beserta siapa yang boleh menekannya.
+
+---
+
+## DEC-055 — Operator memakai registry TV milik server; wewenang kontrol belum pindah
+**Tanggal:** 11 Des 2026 · **Status:** APPROVED (bagian registry) · **Membuka:** OD-042
+
+Laporan user 11 Des: TV sudah terdaftar lewat PIN, operator app sudah
+terhubung ke server, tapi TV tidak terkontrol dari operator — dan di tablet
+tertulis token kontrol tidak tersedia.
+
+### Pesan itu benar, bukan bug
+
+`device_screen.dart` memang menulis *"Terdaftar di Laravel · … Token kontrol
+lokal tidak tersedia di tablet ini."* Itu laporan yang akurat. Penyebabnya
+pairing dijalankan dengan `curl`, bukan dari tablet — dan TV menyerahkan
+`device_token` **kepada pemanggil `/pair`**.
+
+### Yang diperbaiki: `GET /devices` tidak pernah dipanggil
+
+`fetchDevices()` ada di `BillingRepository`, izin `can:device.read` sudah
+mencakup OPERATOR (komentar di `routes/api.php`: *"Layar Status TV di Flutter.
+Read-only untuk operator"*), model `Device`/`DeviceList` lengkap — tapi tidak
+ada satu pun pemanggil. Kode mati.
+
+Akibatnya `GET /stations` menjadi satu-satunya sumber, dan payload itu
+membawa `device` **tanpa `device_uid`**. Operator hanya bisa tahu "station ini
+punya TV", bukan terikat ke TV yang mana.
+
+Sekarang `DashboardController.load()` ikut memuat registry itu dan
+`serverDeviceFor(stationId)` memberi identitasnya. Layar Status TV menyebut
+uid-nya, dan memperingatkan kalau **tablet memegang TV yang tidak diakui
+server untuk station itu** — dibandingkan lewat `device_uid`, bukan alamat,
+karena alamat berubah setiap DHCP memberi IP baru.
+
+Peringatan itu dibuat mencolok karena gejalanya tidak ada: perintah tetap
+terkirim dan tetap dijawab, hanya saja ke layar yang salah. Yang menyadarinya
+pertama adalah customer.
+
+Kegagalan `GET /devices` **tidak** dilempar: status TV adalah informasi
+tambahan, bukan prasyarat melayani customer. Kalau dibiarkan lewat
+`Future.wait`, satu endpoint TV yang error akan menjatuhkan station, paket,
+dan shift sekaligus — operator tidak bisa membuka sesi apa pun. Registry lama
+dipertahankan saat gagal, bukan dikosongkan. Keduanya diuji.
+
+### Masih terbuka
+
+- **OD-042 NEEDS DECISION — wewenang kontrol TV masih lokal di tablet.**
+  Token kontrol endpoint lokal TV **adalah** token device Laravel
+  (`Pairing.isTokenValid` membandingkannya dengan `store.currentToken`).
+  Konsekuensinya: hanya tablet yang melakukan pairing bisa mengendalikan TV;
+  server tidak boleh membagikannya (tablet akan bisa menyamar sebagai TV);
+  dan tablet kedua — atau tablet yang data aplikasinya terhapus — tidak akan
+  pernah bisa mengendalikan TV yang sudah terpasang, meski server tahu
+  persis station itu terikat ke TV mana.
+
+  `TvLinkStore` sendiri sudah menandai ini sebagai utang: *"Saat Laravel
+  masuk, pemetaan station↔device pindah ke tabel `devices` dan kelas ini
+  hilang."* Yang sudah pindah baru **status**, belum **wewenang**.
+
+  Tiga bentuk yang mungkin, konsekuensi keamanannya berbeda:
+  1. pairing ulang per tablet — berlaku sekarang, dan setiap tablet baru
+     memaksa TV menerbitkan token baru;
+  2. TV memverifikasi token operator ke server sebelum menerima perintah —
+     menuntut TV online ke server untuk setiap perintah;
+  3. server menerbitkan token kontrol terpisah per station, dibagikan ke
+     tablet yang berwenang — menambah satu kredensial baru yang harus
+     dirotasi dan dicabut.

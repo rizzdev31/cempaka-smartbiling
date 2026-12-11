@@ -42,6 +42,69 @@ void main() {
     });
   });
 
+  group('Registry TV dari server dipakai dashboard', () {
+    /*
+     * `GET /devices` sempat menjadi kode mati: method repository-nya ada,
+     * izin OPERATOR-nya ada, modelnya ada — tapi tidak ada satu pun yang
+     * memanggilnya. Akibatnya operator hanya tahu "station ini punya TV",
+     * bukan TV yang MANA, karena `GET /stations` tidak membawa `device_uid`.
+     *
+     * Perbedaan itu penting: tablet yang mengendalikan TV yang tidak diakui
+     * server untuk station itu akan mengirim perintah ke layar yang salah,
+     * dan tidak ada gejalanya selain customer yang bingung.
+     */
+    test('serverDeviceFor memetakan device ke station-nya', () async {
+      final stub = _RepoDevice();
+      final stations = await stub.fetchStations();
+      stub.stationId = stations.first.id;
+
+      final ctrl = DashboardController(stub);
+      await ctrl.load();
+
+      expect(ctrl.serverDeviceFor(stations.first.id)?.deviceUid, stub.uid);
+      expect(
+        ctrl.serverDeviceFor(stations[1].id),
+        isNull,
+        reason: 'station tanpa TV tidak boleh ikut mendapat device',
+      );
+    });
+
+    test('kegagalan GET /devices tidak menjatuhkan dashboard', () async {
+      // Status TV adalah informasi tambahan, bukan prasyarat melayani
+      // customer. Kalau kegagalannya dibiarkan lewat `Future.wait`, station
+      // dan paket ikut hilang dan operator tidak bisa membuka sesi apa pun.
+      final stub = _RepoDevice()..gagal = true;
+
+      final ctrl = DashboardController(stub);
+      await ctrl.load();
+
+      expect(ctrl.error, isNull);
+      expect(ctrl.stations, isNotEmpty);
+      expect(ctrl.serverDeviceFor(ctrl.stations.first.id), isNull);
+    });
+
+    test('registry lama dipertahankan saat GET /devices gagal', () async {
+      final stub = _RepoDevice();
+      final stations = await stub.fetchStations();
+      stub.stationId = stations.first.id;
+
+      final ctrl = DashboardController(stub);
+      await ctrl.load();
+      expect(ctrl.serverDeviceFor(stations.first.id), isNotNull);
+
+      stub.gagal = true;
+      await ctrl.refresh();
+
+      expect(
+        ctrl.serverDeviceFor(stations.first.id),
+        isNotNull,
+        reason: 'pemetaan station TV tidak berubah hanya karena satu '
+            'permintaan gagal — mengosongkannya membuat baris TV berkedip '
+            'hilang setiap jaringan tersendat',
+      );
+    });
+  });
+
   group('Station tidak lagi membawa device karangan', () {
     test('semua station punya device null', () async {
       final stations = await repo.fetchStations();
@@ -195,4 +258,40 @@ void main() {
       expect(info.hardwareLabel, 'Perangkat belum teridentifikasi');
     });
   });
+}
+
+/// Fake repository yang BISA mengembalikan device, hanya untuk test ini.
+///
+/// `FakeBillingRepository` sengaja tidak pernah mengarang device (lihat grup
+/// "Station tidak lagi membawa device karangan"), jadi registry server
+/// disuntikkan di sini saja — bukan dengan melonggarkan fake-nya dan
+/// menghidupkan kembali dua sumber kebenaran yang dulu saling bertentangan.
+class _RepoDevice extends FakeBillingRepository {
+  /// Station yang dianggap punya TV. `null` = tidak ada TV sama sekali.
+  String? stationId;
+
+  String uid = 'tv-abc123456789';
+
+  /// `GET /devices` gagal.
+  bool gagal = false;
+
+  @override
+  Future<DeviceList> fetchDevices() async {
+    if (gagal) throw Exception('devices tidak tersedia');
+
+    final sid = stationId;
+    return DeviceList(
+      devices: [
+        if (sid != null)
+          Device(
+            id: 'dev-uji-1',
+            status: DeviceStatus.online,
+            lastSeenAt: DateTime.now().toUtc(),
+            deviceUid: uid,
+            station: StationRef(id: sid, code: 'ST01', name: 'Station 1'),
+          ),
+      ],
+      offlineThreshold: const Duration(minutes: 2),
+    );
+  }
 }

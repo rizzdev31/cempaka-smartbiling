@@ -135,6 +135,9 @@ class _DeviceScreenState extends State<DeviceScreen> {
                         station: station,
                         status: sync.statusFor(station.id),
                         serverDevice: station.device,
+                        serverDeviceUid: dash
+                            .serverDeviceFor(station.id)
+                            ?.deviceUid,
                         busy: sync.isBusy(station.id),
                         onPair: () => _pair(station),
                         onUnpair: () => _unpair(station),
@@ -318,6 +321,7 @@ class _StationRow extends StatelessWidget {
     required this.station,
     required this.status,
     required this.serverDevice,
+    required this.serverDeviceUid,
     required this.busy,
     required this.onPair,
     required this.onUnpair,
@@ -328,6 +332,13 @@ class _StationRow extends StatelessWidget {
   final Station station;
   final TvLinkStatus status;
   final DeviceSummary? serverDevice;
+
+  /// `device_uid` yang diakui server untuk station ini (`GET /devices`).
+  ///
+  /// `GET /stations` hanya membawa status, bukan identitas — jadi tanpa ini
+  /// operator hanya tahu "station ini punya TV", bukan TV yang mana.
+  final String? serverDeviceUid;
+
   final bool busy;
   final Future<void> Function() onPair;
   final Future<void> Function() onUnpair;
@@ -335,6 +346,16 @@ class _StationRow extends StatelessWidget {
   final Future<void> Function() onRefresh;
 
   bool get _serverOnly => status.link == null && serverDevice != null;
+
+  /// Tablet terpasang ke TV yang bukan TV station ini menurut server.
+  ///
+  /// Dibandingkan lewat `device_uid`, bukan alamat: alamat berubah setiap
+  /// DHCP memberi IP baru, identitas tidak.
+  bool get _mismatch {
+    final local = status.link?.deviceUid;
+    final remote = serverDeviceUid;
+    return local != null && remote != null && local != remote;
+  }
 
   Color get _color {
     if (_serverOnly) {
@@ -451,8 +472,11 @@ class _StationRow extends StatelessWidget {
     if (link == null) {
       if (serverDevice != null) {
         return Text(
-          'Terdaftar di Laravel · ${serverDevice!.appVersion ?? 'versi tidak diketahui'}. '
-          'Token kontrol lokal tidak tersedia di tablet ini.',
+          'Terdaftar di Laravel sebagai '
+          '${serverDeviceUid ?? 'perangkat tanpa identitas'} · '
+          '${serverDevice!.appVersion ?? 'versi tidak diketahui'}. '
+          'Token kontrol lokal tidak tersedia di tablet ini — pasangkan dari '
+          'tablet ini untuk bisa mengendalikannya.',
           style: AppTypography.bodySm.copyWith(color: AppColors.outline),
         );
       }
@@ -482,8 +506,39 @@ class _StationRow extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           Text(
             'Laravel: ${serverDevice!.status.wire}'
+            '${serverDeviceUid == null ? '' : ' · $serverDeviceUid'}'
             '${serverDevice!.lastSeenAt == null ? '' : ' · heartbeat ${formatRelative(serverDevice!.lastSeenAt!, ServerTime.instance.now)}'}',
             style: AppTypography.labelSm.copyWith(color: AppColors.outline),
+          ),
+        ],
+        if (_mismatch) ...[
+          const SizedBox(height: AppSpacing.xs),
+          /*
+           * Tablet memegang TV yang TIDAK diakui server untuk station ini.
+           *
+           * Dibuat mencolok karena gejalanya tidak ada: perintah tetap
+           * terkirim dan tetap dijawab, hanya saja ke layar yang salah.
+           * Yang menyadarinya pertama adalah customer, bukan operator.
+           */
+          Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                size: 14,
+                color: AppColors.statusWarning,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  'Tablet ini terpasang ke ${link.deviceUid}, tapi server '
+                  'mengikat station ini ke ${serverDeviceUid!}. Pasangkan '
+                  'ulang supaya perintah tidak ke layar yang salah.',
+                  style: AppTypography.labelSm.copyWith(
+                    color: AppColors.statusWarning,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
         if (status.lastError != null) ...[
