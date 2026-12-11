@@ -1,0 +1,21 @@
+[Unit]
+Description=Cempaka Smart Billing - queue worker
+After=network.target mariadb.service
+Requires=mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=__BACKEND__
+# Unit yang PALING SERING terlupakan. Tanpa worker, semua event realtime
+# menumpuk diam-diam di tabel `jobs` dan tidak pernah terkirim — tanpa error
+# yang terlihat di mana pun.
+ExecStart=__PHP__ artisan queue:work --sleep=1 --tries=3 --max-time=3600
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/smartbilling-queue.log
+StandardError=append:/var/log/smartbilling-queue.log
+
+[Install]
+WantedBy=multi-user.target

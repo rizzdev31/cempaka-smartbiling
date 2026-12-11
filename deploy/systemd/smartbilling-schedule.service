@@ -1,0 +1,20 @@
+[Unit]
+Description=Cempaka Smart Billing - scheduler
+After=network.target mariadb.service
+Requires=mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=__BACKEND__
+# Menjalankan sessions:reconcile tiap menit — itu yang menerbitkan
+# session.expired dan membuat TV mati saat waktu habis (DEC-033).
+ExecStart=__PHP__ artisan schedule:work
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/smartbilling-schedule.log
+StandardError=append:/var/log/smartbilling-schedule.log
+
+[Install]
+WantedBy=multi-user.target

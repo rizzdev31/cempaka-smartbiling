@@ -6,6 +6,30 @@
 
 ---
 
+> ### ⚠️ Keadaan nyata per 11 Des 2026 — berbeda dari spesifikasi di bawah
+>
+> Container 108 sudah dibuat, tapi **tidak** mengikuti §2 persis:
+>
+> | | Spesifikasi §2 | Yang dibuat |
+> |---|---|---|
+> | OS | Debian 13 | **Ubuntu 26.04.1 LTS** |
+> | IP | `192.168.0.108` | **`192.168.0.138`** |
+> | Disk / Swap | 16 GB / 512 MB | 18 GB / **0** |
+> | Hostname | `smartbilling` | `cempaka-biling` |
+>
+> **Ganti setiap `192.168.0.108` di bawah dengan `192.168.0.138`.**
+>
+> Akibat OS-nya: **Ubuntu 26.04 tidak punya `php8.4-*`** di arsip resmi — yang
+> ada PHP **8.5**. Baris `apt install` di §3 gagal di langkah pertama kalau
+> diketik apa adanya. `composer.json` meminta `php ^8.3`, jadi 8.5 sah, tapi
+> 520 test backend **belum pernah dijalankan di 8.5** — jalankan
+> `php artisan test` di dalam container sekali sebelum dipercaya.
+>
+> **Pemasangannya sekarang berupa skrip, bukan langkah manual:**
+> `deploy/install.sh` + `deploy/README.md`. Skrip itu memilih versi PHP
+> sendiri dan tidak menyimpan IP mana pun di dalam repo. Bagian di bawah tetap
+> berguna sebagai penjelasan **apa** yang dipasang dan **kenapa**.
+
 ## 0. Yang paling mudah salah — baca ini dulu
 
 | Aturan | Kenapa |
@@ -81,13 +105,23 @@ kosong hari ini.
 ### Paket
 
 ```bash
+# Ganti 8.4 dengan versi yang benar-benar ada di arsip OS container:
+#   Debian 13    -> 8.4
+#   Ubuntu 26.04 -> 8.5   (php8.4-* TIDAK ada di arsip resminya)
+# deploy/install.sh melakukan pemilihan ini sendiri.
+PHPV=8.4
 apt update && apt install -y \
-  nginx mariadb-server redis-server git unzip \
-  php8.4-fpm php8.4-cli php8.4-mysql php8.4-mbstring php8.4-xml \
-  php8.4-curl php8.4-zip php8.4-bcmath php8.4-intl php8.4-gd
+  nginx mariadb-server git unzip nodejs npm \
+  php$PHPV-fpm php$PHPV-cli php$PHPV-mysql php$PHPV-mbstring php$PHPV-xml \
+  php$PHPV-curl php$PHPV-zip php$PHPV-bcmath php$PHPV-intl php$PHPV-gd
 ```
 
-`redis-server` opsional. Dengan 6 station, `CACHE_STORE=database` dan
+`nodejs`/`npm` wajib: `backend/public/build` di-gitignore, jadi aset Admin
+Web harus dibangun di setiap mesin. Tanpa itu semua halaman `/admin`
+menjawab 500.
+
+
+`redis-server` **sudah dikeluarkan** dari baris di atas. Dengan 6 station, `CACHE_STORE=database` dan
 `QUEUE_CONNECTION=database` sudah terbukti cukup — itu yang diuji 283 test.
 Pasang Redis hanya kalau nanti antrian benar-benar terasa lambat; menambahnya
 sekarang berarti satu layanan lagi yang bisa mati tanpa ketahuan.
@@ -126,11 +160,21 @@ DB_PASSWORD=<acak, 24+ karakter>
 BROADCAST_CONNECTION=reverb
 REVERB_SERVER_HOST=0.0.0.0      # kalau 127.0.0.1, tablet tidak bisa menyambung
 REVERB_SERVER_PORT=8080
-REVERB_HOST=192.168.0.108       # yang diberikan ke client
+REVERB_HOST=127.0.0.1           # DIHUBUNGI Laravel, BUKAN alamat untuk client
 REVERB_PORT=8080
 REVERB_SCHEME=http
 REVERB_APP_ID / _KEY / _SECRET  # BUAT BARU, jangan salin dari laptop
 ```
+
+> ⛔ `REVERB_HOST` **bukan** alamat yang diberikan ke client. Itu alamat yang
+> dihubungi Laravel saat mengirim event ke Reverb, dan keduanya jalan di mesin
+> yang sama — jadi `127.0.0.1`. Diisi IP LAN atau `0.0.0.0`, broadcast gagal
+> **diam-diam**: job masuk `failed_jobs`, tidak ada error di layar operator.
+> Yang didengarkan untuk LAN adalah `REVERB_SERVER_HOST=0.0.0.0`. Penjelasan
+> panjangnya ada di `backend/.env.example`.
+>
+> Versi sebelumnya dokumen ini menulis `REVERB_HOST=192.168.0.108` — salah,
+> sudah diperbaiki.
 
 Setelah itu: `php artisan key:generate`, `migrate --force`, `db:seed --force`,
 lalu `config:cache route:cache view:cache`.
