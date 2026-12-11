@@ -562,20 +562,42 @@ class _StationRow extends StatelessWidget {
 
   Widget _actions(BuildContext context) {
     if (status.link == null) {
-      if (serverDevice != null) {
-        return Text(
-          'Jika token operator hilang, minta Admin mengatur ulang pemetaan '
-          'device sebelum mendaftarkannya kembali.',
-          style: AppTypography.bodySm.copyWith(color: AppColors.outline),
-        );
-      }
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: AsyncButton(
-          label: 'Pasang TV',
-          icon: Icons.add_link,
-          onPressed: onPair,
-        ),
+      /*
+       * Tombol pairing HARUS tetap ada walau server sudah mengenal device di
+       * station ini.
+       *
+       * Versi sebelumnya menggantinya dengan teks "minta Admin mengatur ulang
+       * pemetaan device" — tindakan yang tidak ada di sistem mana pun: bukan
+       * di API, bukan di Admin Web, bukan artisan (OD-041). Operator dijebak
+       * di jalan buntu: disuruh melakukan hal yang mustahil, dan dilarang
+       * melakukan satu-satunya hal yang berhasil.
+       *
+       * Memasangkan dari tablet ini memang berhasil untuk TV yang SAMA —
+       * `DeviceService::register` mengizinkannya secara eksplisit ("itu
+       * kejadian normal saat APK dipasang ulang"). Yang ditolak 409 hanya
+       * kalau station dipegang TV LAIN, dan pesan errornya sudah jelas.
+       */
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AsyncButton(
+              label: serverDevice == null ? 'Pasang TV' : 'Ambil kendali',
+              icon: Icons.add_link,
+              onPressed: onPair,
+            ),
+          ),
+          if (serverDevice != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Pakai kode pendaftaran station ini. Kalau station ternyata '
+              'dipegang TV lain, server menolak dan TV lama harus dilepas '
+              'lebih dulu dari TV itu sendiri.',
+              style: AppTypography.labelSm.copyWith(color: AppColors.outline),
+            ),
+          ],
+        ],
       );
     }
 

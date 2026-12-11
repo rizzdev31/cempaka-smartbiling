@@ -2512,6 +2512,35 @@ dipertahankan saat gagal, bukan dikosongkan. Keduanya diuji.
 
 ### Masih terbuka
 
+### Koreksi 11 Des: tombol pairing disembunyikan justru saat paling dibutuhkan
+
+Ditemukan saat user mencoba memasangkan ST01 dari tablet dan tombolnya tidak
+ada. `_actions()` menukar tombol dengan teks begitu server mengenal device:
+
+```dart
+if (status.link == null) {
+  if (serverDevice != null) {
+    return Text('… minta Admin mengatur ulang pemetaan device …');
+  }
+  return AsyncButton(label: 'Pasang TV', onPressed: onPair);  // tak tercapai
+}
+```
+
+Dua kesalahan menumpuk. Teks itu menyuruh operator melakukan sesuatu yang
+**tidak ada di sistem mana pun** — bukan di API, bukan di Admin Web, bukan
+artisan (OD-041); UI sudah mengandalkan fitur yang tidak pernah dibuat. Dan
+sekaligus ia **menyembunyikan satu-satunya tindakan yang berhasil**:
+memasangkan dari tablet untuk TV yang sama memang diizinkan server, yang
+komentarnya sendiri menyebut itu "kejadian normal saat APK dipasang ulang".
+
+Hasilnya jalan buntu: jalan keluar yang ditawarkan tidak ada, jalan yang
+bekerja disembunyikan.
+
+Sekarang tombolnya selalu ada, dengan label **"Ambil kendali"** saat server
+sudah mengenal device-nya — karena yang dilakukan operator bukan memasang TV
+baru, melainkan mengambil alih kendali TV yang sudah terdaftar. Penolakan 409
+hanya terjadi kalau station dipegang TV LAIN, dan pesannya sudah jelas.
+
 - **OD-042 NEEDS DECISION — wewenang kontrol TV masih lokal di tablet.**
   Token kontrol endpoint lokal TV **adalah** token device Laravel
   (`Pairing.isTokenValid` membandingkannya dengan `store.currentToken`).
