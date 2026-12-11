@@ -72,6 +72,14 @@ class StateStore(private val context: Context) : TokenHolder, AgentStateHolder, 
     override val fallbackApiBaseUrl: String?
         get() = BuildConfig.FALLBACK_API_BASE_URL.takeIf { it.isNotBlank() }
 
+    /** Kapan alamat publik terakhir terbukti hidup. Lihat [ServerConnector]. */
+    override val fallbackProvenAt: Long
+        get() = prefs.getLong(KEY_FALLBACK_PROVEN, 0L)
+
+    override fun rememberFallbackProven(atMillis: Long) {
+        prefs.edit().putLong(KEY_FALLBACK_PROVEN, atMillis).commit()
+    }
+
     // ── Pairing ───────────────────────────────────────────────────────
 
     /** Token yang harus dibawa setiap perintah operator. Null = belum pair. */
@@ -229,6 +237,7 @@ class StateStore(private val context: Context) : TokenHolder, AgentStateHolder, 
         const val KEY_API_BASE = "api_base_url"
         const val KEY_TOKEN = "device_token"
         const val KEY_SERVER_REGISTERED = "server_registered"
+        const val KEY_FALLBACK_PROVEN = "fallback_proven_at"
         const val KEY_UID = "device_uid"
         const val KEY_MODE = "mode"
         const val KEY_PHASE = "phase"

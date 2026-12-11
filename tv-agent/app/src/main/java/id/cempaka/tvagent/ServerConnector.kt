@@ -52,6 +52,7 @@ data class ConnectResult(
 class ServerConnector(
     private val store: ServerAddressStore,
     private val discovery: ServerDiscovery = ServerDiscovery(),
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
 
     suspend fun connect(): ConnectResult {
@@ -61,6 +62,28 @@ class ServerConnector(
             val alive = discovery.probe(remembered)
             if (alive != null) {
                 return ConnectResult(ConnectOutcome.REMEMBERED, alive)
+            }
+        }
+
+        /*
+         * Sedang bergantung pada alamat publik dan belum waktunya memeriksa
+         * LAN lagi: pakai alamat publik langsung, JANGAN memindai.
+         *
+         * Pemindaian membuka ratusan soket dan memakan detik-detik. Kalau
+         * dilakukan sebelum setiap heartbeat, di jaringan yang LAN-nya memang
+         * kosong satu siklus menjadi lebih lama daripada selang heartbeat —
+         * heartbeat berhenti, server menandai TV OFFLINE, padahal aplikasinya
+         * hidup dan jamnya tersinkron. Itu persis gejala yang pernah muncul.
+         *
+         * LAN tetap menang: setiap RECHECK_MILLIS, pemindaian dijalankan lagi
+         * dan TV pindah balik ke LAN begitu LAN sehat.
+         */
+        val fallback = store.fallbackApiBaseUrl?.takeIf { it.isNotBlank() }
+        if (fallback != null && now() - store.fallbackProvenAt < RECHECK_MILLIS) {
+            val alive = discovery.probe(fallback)
+            if (alive != null) {
+                store.rememberFallbackProven(now())
+                return ConnectResult(ConnectOutcome.FALLBACK, alive)
             }
         }
 
@@ -77,10 +100,10 @@ class ServerConnector(
          * dulu, TV akan bergantung pada internet padahal server ada satu
          * meter darinya, dan ISP mati berarti rental berhenti berjualan.
          */
-        val fallback = store.fallbackApiBaseUrl?.takeIf { it.isNotBlank() }
         if (fallback != null) {
             val alive = discovery.probe(fallback)
             if (alive != null) {
+                store.rememberFallbackProven(now())
                 /*
                  * SENGAJA tidak disimpan lewat rememberApiBaseUrl.
                  *
@@ -101,5 +124,16 @@ class ServerConnector(
          * membuat setiap TV lupa alamatnya dan memindai ulang dari nol.
          */
         return ConnectResult(ConnectOutcome.NOT_FOUND)
+    }
+
+    companion object {
+        /**
+         * Selang pemeriksaan ulang LAN saat sedang memakai alamat publik.
+         *
+         * Lima menit: cukup jarang supaya heartbeat tidak pernah kelaparan,
+         * cukup sering supaya TV tidak bertahan lama di jalur internet
+         * setelah LAN kembali sehat.
+         */
+        const val RECHECK_MILLIS = 5 * 60 * 1000L
     }
 }

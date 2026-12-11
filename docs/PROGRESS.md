@@ -5326,3 +5326,98 @@ Kotlin masih belum ada.
 
 **Next step** — ganti password owner/admin, lalu arahkan operator app dan TV
 agent ke `192.168.0.138:8000`.
+
+---
+
+## 11 Des 2026 — Dua app diuji ke server, dan identitas TV yang hilang
+
+### Password owner/admin diganti, dan satu kesalahan proses
+
+`owner` dan `admin` kini memakai password acak; `operator1` **tidak** diubah
+karena dipakai di tablet. Diverifikasi lewat `POST /auth/login`: keduanya
+masuk dengan role benar, password lama ditolak.
+
+Catatan jujur: percobaan pertama **berhasil mengganti password tapi
+outputnya hilang**, jadi sempat ada beberapa menit di mana `owner` punya
+password acak yang tidak diketahui siapa pun. Penyebabnya
+`php artisan tinker <file>` tidak menjalankan file itu dan gagal tanpa pesan.
+Diganti dengan boot Laravel langsung lewat skrip shell yang dikirim ke
+container — pola yang sudah terbukti di sesi ini.
+
+### Operator app di web: bekerja
+
+Dijalankan `flutter run -d web-server` dengan `--dart-define` ke
+`192.168.0.138:8000`. Log nginx membuktikan interaksinya nyata: preflight
+`OPTIONS` 204 lalu `GET /stations`, `/packages`, `/shifts/current`,
+`/fnb/orders` semuanya 200, dengan `Referer: http://127.0.0.1:5173/`.
+
+Penemuan otomatis **tidak dipakai di web** — pemindaian subnet tidak bisa
+dilakukan dari dalam browser.
+
+### TV agent di emulator: tersambung lewat domain (DEC-053)
+
+Emulator ada di subnet NAT-nya sendiri (10.0.2.x), jadi pemindaian LAN
+mustahil berhasil. Yang membuatnya jalan adalah alamat publik cadangan.
+Terbukti dari sisi server: request datang dari `192.168.0.110` — **IP proxy**,
+bukan emulator.
+
+Lingkaran lengkap lulus: `POST /pair` (butuh `enrollment_code`,
+`station_code`, `idempotency_key`) → token terbit → heartbeat 200 → device
+`ONLINE` di `GET /devices`, station ST01.
+
+Satu flake emulator yang perlu diingat: AVD yang dipulihkan dari snapshot
+boot **tanpa konektivitas**. `-no-snapshot-load` (cold boot) memperbaikinya.
+Isi `ip -4 route` bukan alat diagnosa yang bisa dipercaya di Android —
+default route ada di tabel routing terpisah (policy routing).
+
+### Kredensial TV: dugaan awal salah, akar masalahnya identitas
+
+| Kejadian | Kredensial bertahan? |
+|---|---|
+| force-stop | **ya** |
+| reboot perangkat | **ya** — aplikasi hidup sendiri (`BOOT_COMPLETED`) |
+| APK diperbarui (data utuh) | **ya** — uid dan pairing tidak berubah |
+| data aplikasi terhapus | **tidak** |
+
+Bukan mati listrik. `device_uid` dulu UUID acak yang hanya hidup di
+SharedPreferences dengan `allowBackup="false"`. Sekali data hilang, TV fisik
+yang sama menjadi perangkat **baru** — dan `DeviceService` menolak station
+yang sudah dipegang device lain dengan `409 STATION_HAS_DEVICE`. Server
+dirancang dengan asumsi uid stabil; klien tidak pernah memenuhinya.
+Diperbaiki di DEC-054.
+
+### Regresi yang saya sebabkan sendiri, lalu diperbaiki
+
+Versi pertama DEC-053 sengaja tidak menyimpan alamat publik. Akibatnya
+setiap siklus heartbeat menyapu 254 alamat LAN. Gejalanya menipu: aplikasi
+hidup, `AgentService` jalan, jam tersinkron — tapi heartbeat **berhenti** dan
+server menandai TV `OFFLINE`. Satu siklus jadi lebih lama daripada selang
+heartbeat. Sekarang waktu "alamat publik terbukti hidup" dicatat, dan
+pemindaian hanya diulang setiap 5 menit.
+
+**Files changed** — `backend/`: `TrustLocationProxy.php`, `config/proxy.php`,
+`bootstrap/app.php`, `.env.example`, `tests/Feature/TrustLocationProxyTest.php`.
+`operator-app/`: `api_config.dart` + test. `tv-agent/`: `DeviceUid.kt`,
+`AgentPorts.kt`, `ServerConnector.kt`, `StateStore.kt`, `build.gradle.kts`,
+2 file test. `docs/`: DEC-053, DEC-054.
+
+**DB changes** — tidak ada.
+
+**API/Events** — tidak ada endpoint baru. Semua request kini membawa skema
+dan IP klien yang benar saat lewat proxy (`TRUSTED_PROXIES`).
+
+**Tests** — backend 4/4 proxy (tanpa DB, 0,6 s) · TV agent **64/64** ·
+Flutter `api_config` 11/11.
+
+**Known issues**
+- **OD-041** — tidak ada cara mencabut device dari station: tidak ada di API,
+  Admin Web, maupun artisan. Pesan 409 menyuruh "cabut dulu yang lama",
+  tindakan yang tidak ada di sistem. TV yang kehilangan identitas membuat
+  station tidak bisa dipulihkan tanpa membedah database.
+- **OD-039** Reverb belum lewat domain · **OD-040** jalur domain masih
+  menjawab HTTP polos.
+- `operator1` masih `password`, dan server terjangkau dari internet.
+- Test suite backend belum pernah jalan di PHP 8.5.
+
+**Next step** — putuskan OD-041 (endpoint/tombol pencabutan device), lalu
+ganti password `operator1`.

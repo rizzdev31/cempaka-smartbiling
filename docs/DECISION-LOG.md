@@ -2358,7 +2358,27 @@ Dua jebakan yang sudah memakan waktu, keduanya gagal tanpa pesan apa pun:
 Tanpa ini, `GET https://domain/admin` menjawab `Location: http://domain/login`
 — turun kelas ke HTTP polos sambil membawa cookie sesi Admin Web.
 
-### Masih terbuka
+### Koreksi 11 Des: jangan memindai LAN di setiap siklus
+
+Versi pertama aturan ini sengaja **tidak menyimpan** alamat publik, supaya
+prioritas LAN tidak hilang. Niatnya benar, harganya tidak terduga: setiap
+siklus heartbeat menyapu 254 alamat LAN dari nol.
+
+Gejalanya menipu dan sempat terlihat di emulator: aplikasi hidup,
+`AgentService` jalan, jam tetap tersinkron — tapi **heartbeat berhenti sama
+sekali** dan server menandai TV `OFFLINE`. Penyebabnya satu siklus menjadi
+lebih lama daripada selang heartbeat, karena pemindaian membuka ratusan soket
+ke alamat yang semuanya mati.
+
+Sekarang alamat publik yang terbukti hidup dicatat **waktunya** (bukan
+alamatnya — alamatnya dari BuildConfig dan tidak pernah berubah). Selama
+`RECHECK_MILLIS` (5 menit), siklus berikutnya memakai alamat publik langsung
+tanpa memindai. Sesudah itu pemindaian dijalankan lagi dan LAN merebut
+kembali prioritasnya begitu sehat.
+
+Yang dijaga tetap sama, dan tetap diuji: alamat publik **tidak pernah**
+disimpan sebagai `apiBaseUrl`, jadi ia tidak bisa menjadi "alamat yang
+diingat" dan menetap selamanya.
 
 - **OD-039 NEEDS DECISION — Reverb lewat domain.** WebSocket (8080) belum
   diteruskan proxy, jadi realtime hanya jalan di jalur LAN. Belum ada klien

@@ -54,4 +54,17 @@ interface ServerAddressStore {
      * implementor lama tetap jalan tanpa cadangan.
      */
     val fallbackApiBaseUrl: String? get() = null
+
+    /**
+     * Kapan alamat publik terakhir terbukti hidup (epoch millis), atau 0.
+     *
+     * Dipakai untuk TIDAK memindai LAN di setiap siklus. Tanpa ini, TV yang
+     * sedang bergantung pada alamat publik akan menyapu 254 alamat LAN
+     * sebelum setiap heartbeat — di jaringan yang LAN-nya memang kosong,
+     * satu siklus jadi lebih lama daripada selang heartbeat, dan heartbeat
+     * berhenti sama sekali meski aplikasinya hidup.
+     */
+    val fallbackProvenAt: Long get() = 0L
+
+    fun rememberFallbackProven(atMillis: Long) {}
 }

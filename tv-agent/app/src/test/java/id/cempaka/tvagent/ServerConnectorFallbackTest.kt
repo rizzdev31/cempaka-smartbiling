@@ -96,13 +96,78 @@ class ServerConnectorFallbackTest {
         assertEquals(ConnectOutcome.NOT_FOUND, r.outcome)
     }
 
+    @Test
+    fun `saat memakai alamat publik LAN tidak dipindai di setiap siklus`() {
+        /*
+         * Regresi yang pernah terjadi: pemindaian membuka ratusan soket dan
+         * memakan detik-detik. Dilakukan sebelum setiap heartbeat, di
+         * jaringan yang LAN-nya memang kosong satu siklus jadi lebih lama
+         * daripada selang heartbeat — heartbeat berhenti dan server menandai
+         * TV OFFLINE padahal aplikasinya hidup dan jamnya tersinkron.
+         */
+        val store = FakeAddressStore(remembered = null, fallback = publik)
+        val net = FakeNetwork(setOf(publik))
+        var jumlahPemindaian = 0
+        val jam = object { var t = 1_000_000L }
+
+        val connector = ServerConnector(
+            store,
+            ServerDiscovery(
+                fetcher = net,
+                localAddresses = { jumlahPemindaian++; listOf("10.0.2.16") },
+            ),
+            now = { jam.t },
+        )
+
+        // Siklus pertama: LAN dipindai, lalu jatuh ke alamat publik.
+        assertEquals(ConnectOutcome.FALLBACK, runBlocking { connector.connect() }.outcome)
+        assertEquals(1, jumlahPemindaian)
+
+        // Siklus-siklus berikutnya dalam selang pemeriksaan: TIDAK memindai.
+        jam.t += 30_000
+        assertEquals(ConnectOutcome.FALLBACK, runBlocking { connector.connect() }.outcome)
+        jam.t += 30_000
+        assertEquals(ConnectOutcome.FALLBACK, runBlocking { connector.connect() }.outcome)
+        assertEquals("tidak boleh memindai lagi", 1, jumlahPemindaian)
+    }
+
+    @Test
+    fun `setelah selang pemeriksaan LAN dipindai lagi dan menang`() {
+        // Prioritas LAN tidak boleh hilang permanen setelah satu gangguan.
+        val lan = "http://10.0.2.5:8000"
+        val store = FakeAddressStore(remembered = null, fallback = publik)
+        val hidup = mutableSetOf(publik)
+        val net = FakeNetwork(hidup)
+        val jam = object { var t = 1_000_000L }
+        val connector = ServerConnector(
+            store,
+            ServerDiscovery(fetcher = net, localAddresses = { listOf("10.0.2.16") }),
+            now = { jam.t },
+        )
+
+        assertEquals(ConnectOutcome.FALLBACK, runBlocking { connector.connect() }.outcome)
+
+        // LAN kembali hidup, dan selang pemeriksaan sudah lewat.
+        hidup += lan
+        jam.t += ServerConnector.RECHECK_MILLIS + 1
+
+        val r = runBlocking { connector.connect() }
+
+        assertEquals(ConnectOutcome.REDISCOVERED, r.outcome)
+        assertEquals(lan, r.server?.baseUrl)
+        assertEquals("alamat LAN harus disimpan", lan, store.apiBaseUrl)
+    }
+
     private class FakeAddressStore(
         remembered: String?,
         private val fallback: String?,
     ) : ServerAddressStore {
         private var tersimpan: String? = remembered
+        private var terbuktiPada = 0L
         override val apiBaseUrl: String? get() = tersimpan
         override fun rememberApiBaseUrl(baseUrl: String) { tersimpan = baseUrl }
         override val fallbackApiBaseUrl: String? get() = fallback
+        override val fallbackProvenAt: Long get() = terbuktiPada
+        override fun rememberFallbackProven(atMillis: Long) { terbuktiPada = atMillis }
     }
 }
