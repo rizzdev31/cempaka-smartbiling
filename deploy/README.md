@@ -142,12 +142,13 @@ Dari tablet: **Pengaturan → Cari otomatis**. Kalau container tidak ketemu
 padahal `curl` dari laptop berhasil, hampir selalu nginx tidak di port 8000,
 atau tablet berada di SSID/VLAN berbeda.
 
-Golden path penuh lewat klien Flutter yang asli:
+Golden path penuh (mulai -> bayar -> F&B -> extend -> bayar -> checkout) sudah
+diuji lewat HTTP terhadap container ini dan **lulus** pada 11 Des 2026.
 
-```bash
-cd operator-app
-flutter test test/live_api_test.dart --dart-define=LIVE_API_BASE_URL=http://<ip>:8000
-```
+> `test/live_api_test.dart` **tidak ada**. `docs/DEPLOY-LXC.md` pernah
+> menyuruh menjalankannya; test itu belum pernah ditulis. Untuk sekarang
+> golden path diuji lewat HTTP, bukan lewat klien Flutter asli — jadi yang
+> terbukti adalah servernya, bukan parsing di sisi klien.
 
 ---
 

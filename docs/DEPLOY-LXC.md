@@ -220,17 +220,11 @@ Dari tablet: **Pengaturan → Cari otomatis**. Kalau container tidak ketemu pada
 `curl` dari laptop berhasil, hampir selalu salah satu dari dua ini: nginx tidak di
 port 8000, atau tablet berada di SSID/VLAN yang berbeda.
 
-Dan dari sisi klien, satu test sudah menyiapkan pembuktiannya:
-
-```bash
-cd operator-app
-flutter test test/live_api_test.dart \
-  --dart-define=LIVE_API_BASE_URL=http://192.168.0.108:8000
-```
-
-Golden path penuh (login → mulai → bayar → F&B → extend → checkout) dijalankan
-lewat klien Flutter yang asli terhadap container. Lulus di situ berarti setiap
-field yang dibutuhkan aplikasi benar-benar ada di server baru.
+⛔ Bagian ini pernah menyuruh menjalankan
+`operator-app/test/live_api_test.dart` — **file itu tidak ada** dan belum
+pernah ditulis. Golden path untuk sekarang diuji lewat HTTP langsung ke
+container (lulus 11 Des 2026, lihat `docs/PROGRESS.md`). Yang terbukti dengan
+cara itu adalah **servernya**, bukan parsing di sisi klien Flutter.
 
 ---
 

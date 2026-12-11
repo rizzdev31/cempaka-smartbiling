@@ -5175,3 +5175,57 @@ Push ke GitHub belum jalan. Backup belum diatur. Test suite belum jalan di 8.5.
 **Next step** — matikan `php artisan serve` di laptop (dua server menjawab
 `/health` di satu subnet membuat penemuan otomatis ambigu — DEC-041), lalu
 setel operator app, lalu TV agent per station.
+
+### 2026-12-11 — Golden path LULUS di server + auto-deploy dari GitHub (pull)
+
+**Golden path lulus lewat HTTP ke `192.168.0.138:8000`**, di PHP 8.5:
+
+```
+mulai PREPAID -> PENDING_PAYMENT (end_at null, rental 10.000)
+bayar 10.000  -> ACTIVE, end_at 10:01Z        timer mundur mulai
+F&B 1x        -> fnb 12.000, grand 22.000
+extend 30 mnt -> end_at 10:31Z, grand 27.000  (+5.000)
+bayar 17.000  -> sisa 0
+checkout      -> COMPLETED
+```
+
+Dua hal yang terbukti benar dan tadinya hanya tertulis di dokumen:
+
+- **`end_at` extend dihitung dari `end_at` lama**, bukan dari waktu approve
+  (10:01 → 10:31). Sesuai DEC-007.
+- **Harga extend dihitung server**: 5.000 = `ceil(10.000 ÷ 2 × 30/30)`.
+
+Juga terkonfirmasi: PREPAID **lahir `PENDING_PAYMENT` dengan `end_at` null**;
+`end_at` baru terisi setelah pembayaran. Bayar dulu, timer kemudian.
+
+**Auto-deploy dibuat — pola PULL, bukan webhook.** Server ada di LAN privat di
+belakang NAT; GitHub tidak bisa menjangkaunya, dan membuka port masuk ke mesin
+yang memegang transaksi bertentangan dengan DEC-051. Jadi
+`smartbilling-autodeploy.timer` menanyakan GitHub tiap 2 menit dan memanggil
+`install.sh` kalau branch bergerak. Deploy **ditunda** kalau ada sesi `ACTIVE`.
+
+**Files changed** — `deploy/autodeploy.sh` (baru), dua unit systemd baru,
+`deploy/install.sh`, `deploy/README.md` §8, `docs/DEPLOY-LXC.md`, catatan ini.
+
+**DB changes** — tidak ada migration.
+
+**Tests** — golden path lewat HTTP: lulus. Test suite backend masih belum
+pernah jalan di PHP 8.5 (`--no-dev` tidak memasang PHPUnit).
+
+**Dokumen yang diperbaiki** — `DEPLOY-LXC.md` §4 menyuruh menjalankan
+`operator-app/test/live_api_test.dart`. **File itu tidak ada dan belum pernah
+ditulis.** Rujukannya dihapus di dua tempat. Akibatnya: golden path yang
+terbukti adalah **sisi server**, bukan parsing di klien Flutter.
+
+**Known issues** — auto-deploy **belum aktif**: butuh deploy key ditempel ke
+GitHub dan branch di-push, lalu `/var/www/smartbilling` diubah dari salinan
+manual menjadi git clone. Password user seeder masih `password`. sshd container
+masih `inactive`. Reverb client di Flutter/Kotlin masih belum ada, jadi realtime
+ke klien belum jalan meski Reverb di server aktif.
+
+**Data uji yang tertinggal di server** — 1 shift terbuka (`opening_cash` 0),
+1 sesi `CANCELLED`, 1 sesi `COMPLETED` senilai 27.000. Hapus dengan
+`php artisan migrate:fresh --seed` di container kalau mau mulai bersih.
+
+**Next step** — tempel deploy key, push branch, lalu arahkan operator app ke
+`192.168.0.138:8000` dan daftarkan TV per station.
