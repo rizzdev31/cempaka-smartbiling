@@ -5278,3 +5278,51 @@ commit ini sampai ke GitHub.
 
 **Next step** — push, pastikan satu siklus deploy bersih, lalu arahkan
 operator app dan TV agent ke `192.168.0.138:8000`.
+
+### 2026-12-11 — Auto-deploy AKTIF dan bertahan melewati deploy
+
+11 commit + `7fcf515` di-push user. Server menarik sendiri:
+
+```
+09:38:35Z  DEPLOY 3543c48 -> 7fcf515 (branch chore/sinkron-2026-11-15)
+09:38:47Z  DEPLOY OK  -> 7fcf515          (12 detik)
+```
+
+**Satu kegagalan di antaranya, dan sebabnya layak diingat.** Pantauan 20 menit
+pertama tidak menemukan apa pun: HEAD tetap `3543c48`, log tidak bertambah,
+tapi timer `active`. Ternyata deploy yang **berhasil** pada 09:11 menjalankan
+`install.sh` versi commit, yang **menulis ulang unit systemd dari template
+lama** — menghapus perbaikan `ExecStart=/bin/bash` yang dipasang manual. Sejak
+itu timer gagal `203/EXEC` tiap 2 menit, jadi push tidak pernah terdeteksi.
+
+Jadi mekanisme deploy **menimpa perbaikan atas dirinya sendiri**, dan
+perbaikannya ada di commit yang hanya bisa diambil oleh mekanisme yang rusak
+itu. Lingkaran itu diputus sekali secara manual (`chmod +x` + unit diperbaiki),
+lalu deploy berikutnya membuatnya permanen dari commit.
+
+**Yang diperiksa SETELAH deploy — bukan hanya "HEAD pindah":**
+
+| | Hasil |
+|---|---|
+| `ExecStart` | tetap `/bin/bash …/autodeploy.sh` (template baru) |
+| mode `autodeploy.sh` | **755** (index git sekarang 100755) |
+| pemilik `$APP_DIR` dan `.git` | `root:root` — proses web tidak bisa menulis ulang kodenya |
+| `backend/.env` | `root:www-data 640` — terbaca php-fpm, tidak oleh yang lain |
+| `backend/storage` | `www-data:www-data` |
+| 5 service + timer | semua `active` |
+| `/health`, `/login` | 200 dari laptop |
+| jalan kedua (tanpa perubahan) | `success`, **0 baris log** — no-op tanpa kebisingan |
+
+**Files changed** — catatan ini saja.
+
+**DB changes** — tidak ada. **API/Events** — tidak berubah.
+
+**Tests** — auto-deploy end-to-end dengan push sungguhan: **lulus**.
+
+**Known issues** — password `owner`/`admin`/`operator1` masih `password` di
+server yang terjangkau LAN; **belum diganti**. sshd container masih `inactive`.
+Test suite backend belum pernah jalan di PHP 8.5. Reverb client di Flutter dan
+Kotlin masih belum ada.
+
+**Next step** — ganti password owner/admin, lalu arahkan operator app dan TV
+agent ke `192.168.0.138:8000`.
