@@ -5095,3 +5095,33 @@ diuji; LXC 108 masih kosong.
 **Next step** — isi LXC 108 per `docs/DEPLOY-LXC.md` §3 sebagai server uji di
 lokasi (PHP 8.4, MariaDB, nginx **:8000**, 4 systemd unit), supaya uji boot +
 heartbeat TV fisik tidak bergantung pada laptop yang tidur dan IP DHCP.
+
+### 2026-12-11 — Skrip deploy backend ke container lokasi
+
+**Dikerjakan** — `deploy/install.sh` + `deploy/nginx/smartbilling.conf` + tiga
+unit systemd + `deploy/README.md`. Satu perintah memasang backend dari GitHub
+sampai jalan, dan aman diulang sehingga sekaligus jadi cara memperbarui.
+
+**Temuan yang mengubah rencana**
+
+| Hal | Keadaan |
+|---|---|
+| Container 108 **dibangun ulang** | Bukan lagi Debian 13 di `192.168.0.108` seperti `DEPLOY-LXC.md` §2, tapi **Ubuntu 26.04.1 di `192.168.0.138`** (disk 18 GB, swap 0, hostname `cempaka-biling`) |
+| **Ubuntu 26.04 tidak punya `php8.4-*`** | Arsip resminya memberi PHP **8.5**. Baris `apt install` di §3 gagal di langkah pertama kalau diketik apa adanya. Skrip memilih versinya sendiri |
+| **sshd mati** | `openssh-server` terpasang di template tapi `inactive`. SSH ke `.138` belum bisa sampai dinyalakan dari node |
+| **Bug di `DEPLOY-LXC.md`** | Dokumennya menyuruh `REVERB_HOST=<ip LAN>` "yang diberikan ke client". Salah: itu alamat yang **dihubungi Laravel**, harus `127.0.0.1`. Diisi IP LAN, broadcast gagal **diam-diam** ke `failed_jobs`. `backend/.env.example` sudah menjelaskan ini dan dokumen deploy-nya bertentangan dengannya |
+
+**Files changed** — `deploy/` (6 file baru), `docs/DEPLOY-LXC.md`, catatan ini.
+
+**DB changes** — tidak ada. **API/Events** — tidak berubah.
+
+**Tests** — tidak ada test baru; skrip diperiksa dengan `bash -n` dan
+line-ending blob-nya dipastikan LF (CRLF akan membuat shebang gagal di Linux).
+
+**Known issues** — **520 test backend belum pernah jalan di PHP 8.5**;
+jalankan `php artisan test` di dalam container sekali sebelum dipercaya.
+Push ke GitHub masih tertahan kredensial (Git Credential Manager tidak bisa
+menampilkan prompt dari sesi non-interaktif). Backup belum diatur skrip.
+
+**Next step** — user push, lalu nyalakan sshd dari node, buat deploy key
+read-only di container, dan jalankan `deploy/install.sh --seed`.
