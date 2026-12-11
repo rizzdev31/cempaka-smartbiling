@@ -1,0 +1,9 @@
+[Unit]
+Description=Cempaka Smart Billing - deploy otomatis dari GitHub (pull)
+After=network-online.target mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart=__APP_DIR__/deploy/autodeploy.sh
+# Root: install.sh memasang paket, menulis unit systemd, dan merestart service.
+User=root

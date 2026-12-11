@@ -203,6 +203,20 @@ done
 systemctl daemon-reload
 systemctl enable --now smartbilling-reverb smartbilling-queue smartbilling-schedule
 
+# Deploy otomatis: hanya masuk akal kalau kode di server benar-benar git clone.
+# Dipasang dengan SKIP_GIT (repo dikirim manual), tidak ada origin untuk ditanya.
+if [ -d "$APP_DIR/.git" ]; then
+  say "Memasang timer deploy otomatis (pull tiap 2 menit)"
+  echo "$BRANCH" > /etc/smartbilling-branch
+  sed -e "s|__APP_DIR__|${APP_DIR}|g"       "$APP_DIR/deploy/systemd/smartbilling-autodeploy.service"       > /etc/systemd/system/smartbilling-autodeploy.service
+  cp "$APP_DIR/deploy/systemd/smartbilling-autodeploy.timer"      /etc/systemd/system/smartbilling-autodeploy.timer
+  systemctl daemon-reload
+  systemctl enable --now smartbilling-autodeploy.timer
+else
+  warn "Deploy otomatis TIDAK dipasang: $APP_DIR bukan git clone."
+  warn "Ubah jadi clone dulu (deploy/README.md §8), lalu ulangi skrip ini."
+fi
+
 # ---------------------------------------------------------------- 8. periksa
 say "Memeriksa hasil"
 sleep 2

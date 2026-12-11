@@ -159,3 +159,59 @@ flutter test test/live_api_test.dart --dart-define=LIVE_API_BASE_URL=http://<ip>
 | **Seeder di produksi** | `--seed` memasukkan user dengan password yang ada di `.env`. Server yang sudah memegang uang nyata jangan di-seed |
 | **Backup** | belum diatur skrip ini. `docs/DEPLOY-LXC.md` §5: snapshot container harian + `mysqldump` sebelum jam buka |
 | **HTTPS** | selama di LAN dan flavor dev, HTTP cukup. Flavor prod Flutter wajib HTTPS-only (CLAUDE.md §4) |
+
+---
+
+## 8. Deploy otomatis dari GitHub
+
+Tujuannya: perbaikan di laptop → `git push` → server ikut terbarui sendiri.
+
+### Kenapa pull, bukan webhook
+
+Server ini ada di **LAN privat di belakang NAT** — GitHub tidak bisa
+menjangkaunya, jadi webhook mati sejak awal. Memaksakannya berarti membuka
+port masuk dari internet ke mesin yang memegang transaksi, dan itu
+bertentangan dengan **DEC-051**: pusat tidak pernah menulis ke lokasi.
+
+Jadi arahnya dibalik. `smartbilling-autodeploy.timer` menanyakan GitHub tiap
+**2 menit**; kalau branch yang dilacak sudah bergerak, `install.sh` dijalankan.
+Tidak ada port masuk, tidak ada kredensial di internet, dan server tetap jalan
+kalau internet mati — ia cuma berhenti memeriksa.
+
+| | |
+|---|---|
+| Jeda | sampai 2 menit. Kalau mau segera: `systemctl start smartbilling-autodeploy` |
+| Branch yang dilacak | isi `/etc/smartbilling-branch` (ditulis `install.sh` dari `BRANCH`) |
+| Log | `/var/log/smartbilling-deploy.log` |
+| Deploy gagal | server **tetap jalan dengan versi sebelumnya**; kegagalan tercatat di log |
+| Ada sesi `ACTIVE` | deploy **ditunda** sampai siklus berikutnya. `install.sh` menjalankan `migrate` dan merestart Reverb + queue — melakukannya saat ada yang main bisa menghilangkan event dan menyentak timer TV. Paksa dengan `AUTODEPLOY_FORCE=1` |
+
+### Syarat: kode di server harus git clone
+
+Kalau server dipasang dengan `SKIP_GIT=1` (repo dikirim manual), tidak ada
+`origin` untuk ditanya, dan `install.sh` sengaja **tidak** memasang timer-nya.
+Ubah dulu jadi clone sungguhan — `.env` dan `public/build` dipertahankan:
+
+```bash
+cd /var/www
+mv smartbilling smartbilling.lama
+git clone --branch <branch> git@github.com:rizzdev31/cempaka-smartbiling.git smartbilling
+cp smartbilling.lama/backend/.env smartbilling/backend/.env
+BRANCH=<branch> bash /var/www/smartbilling/deploy/install.sh
+# kalau sudah yakin: rm -rf /var/www/smartbilling.lama
+```
+
+Deploy key-nya harus sudah terpasang di GitHub lebih dulu — lihat §2.
+
+### Memeriksa
+
+```bash
+systemctl list-timers smartbilling-autodeploy    # kapan periksa berikutnya
+tail -f /var/log/smartbilling-deploy.log
+systemctl start smartbilling-autodeploy          # paksa sekarang
+```
+
+> ⚠️ `install.sh` menjalankan `migrate --force`. Di server uji itu yang
+> diinginkan. Begitu server ini memegang uang nyata, pertimbangkan memisahkan
+> migration dari deploy — migration yang salah tidak bisa dibatalkan oleh
+> `git revert`.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Periksa GitHub tiap 2 menit untuk commit baru
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=30s
+Unit=smartbilling-autodeploy.service
+
+[Install]
+WantedBy=timers.target
