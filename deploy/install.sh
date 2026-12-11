@@ -4,6 +4,9 @@
 #   bash install.sh                      # pasang atau perbarui
 #   BRANCH=nama-branch bash install.sh   # dari branch selain main
 #   bash install.sh --seed               # ikut jalankan seeder (HANYA server uji)
+#   SKIP_GIT=1 bash install.sh           # kode sudah ada di APP_DIR, jangan ambil
+#                                        # dari GitHub (dipakai saat deploy key
+#                                        # belum dibuat / repo dikirim manual)
 #
 # Dijalankan sebagai root DI DALAM container, bukan di node Proxmox.
 # Aman dijalankan berulang: yang sudah ada tidak dibuat ulang, .env tidak ditimpa.
@@ -23,6 +26,11 @@ warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mXX  %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = "0" ] || die "jalankan sebagai root"
+
+# `pct exec` memberi PATH minimal (/sbin:/bin:/usr/sbin:/usr/bin) tanpa
+# /usr/local/bin — tempat Composer dipasang. Tanpa baris ini, `composer install`
+# gagal "command not found" padahal Composer baru saja terpasang dengan benar.
+export PATH="/usr/local/bin:$PATH"
 
 # ---------------------------------------------------------------- 1. paket
 say "Memperbarui indeks paket"
@@ -56,7 +64,10 @@ if ! command -v composer >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------- 2. kode
-if [ -d "$APP_DIR/.git" ]; then
+if [ "${SKIP_GIT:-0}" = "1" ]; then
+  say "SKIP_GIT=1 — memakai kode yang sudah ada di $APP_DIR"
+  [ -d "$BACKEND" ] || die "$BACKEND tidak ada. Kirim dulu kodenya ke $APP_DIR."
+elif [ -d "$APP_DIR/.git" ]; then
   say "Memperbarui kode dari $BRANCH"
   git -C "$APP_DIR" fetch --prune origin
   git -C "$APP_DIR" checkout "$BRANCH"
@@ -98,6 +109,17 @@ IP="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p' 
 say "Alamat server terdeteksi: $IP"
 
 if [ -f "$BACKEND/.env" ]; then
+  # .env dev yang ikut tersalin (mis. saat repo dikirim manual dengan tar) adalah
+  # kesalahan yang berbahaya dan tidak kelihatan: APP_DEBUG=true membocorkan
+  # seluruh isi .env di halaman error, dan DB_USERNAME=root tanpa password tidak
+  # akan cocok dengan user yang dibuat skrip ini.
+  if grep -qE '^APP_ENV=local|^APP_DEBUG=true' "$BACKEND/.env"; then
+    die ".env di $BACKEND adalah .env DEVELOPMENT (APP_ENV=local / APP_DEBUG=true).
+    Server tidak boleh dijalankan dengan itu. Hapus dulu:
+      rm $BACKEND/.env
+    lalu ulangi skrip ini — .env produksi akan dibuat otomatis.
+    Kalau Anda mengirim repo manual, kecualikan .env: tar --exclude=.env ..."
+  fi
   warn ".env sudah ada — TIDAK ditimpa. Hapus manual kalau mau dibuat ulang."
 else
   say "Membuat .env produksi"

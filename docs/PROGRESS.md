@@ -5125,3 +5125,53 @@ menampilkan prompt dari sesi non-interaktif). Backup belum diatur skrip.
 
 **Next step** — user push, lalu nyalakan sshd dari node, buat deploy key
 read-only di container, dan jalankan `deploy/install.sh --seed`.
+
+### 2026-12-11 — Backend JALAN di container lokasi (192.168.0.138:8000)
+
+**Hasil** — backend hidup di LXC 108. Keenam service `active`:
+`php8.5-fpm`, `nginx`, `mariadb`, `smartbilling-reverb`, `-queue`, `-schedule`.
+
+| Diuji dari laptop | Hasil |
+|---|---|
+| `GET /api/v1/health` | `app: cempaka-smart-billing`, `database: ok`, `broadcast: reverb` |
+| Header `X-Server-Time` | ada — dipakai server-time offset (CLAUDE.md §5) |
+| `POST /api/v1/auth/login` | token terbit untuk `operator1`, 14 permission benar |
+| `GET /packages` / `/stations` | 4 paket · 6 station (ST01–ST06) |
+| `GET /shifts/current` | `null` — benar, belum ada yang membuka shift |
+| `GET /devices` | 0 — benar, belum ada TV terdaftar |
+| `/admin` | 302 ke `/login`, dan `/login` 200 — **bukan 500**, berarti aset Vite ter-build |
+| TCP 8080 | terbuka (Reverb) |
+
+**PHP 8.5 terbukti menjalankan kode bisnisnya.** Risiko yang dicatat 11 Des
+pagi turun, tapi belum nol: 520 test backend masih belum pernah dijalankan di
+8.5 karena `composer install --no-dev` tidak memasang PHPUnit.
+
+**Dipasang tanpa GitHub.** Push masih tertahan kredensial, jadi kode dikirim
+manual (tar → `pct push`) dan skrip dijalankan dengan `SKIP_GIT=1`. Jalur git
+tetap utuh untuk update nanti.
+
+**Dua bug di `deploy/install.sh`, ditemukan saat dipakai sungguhan**
+
+1. **`composer: command not found`** padahal Composer baru terpasang benar.
+   `pct exec` memberi `PATH=/sbin:/bin:/usr/sbin:/usr/bin` — **tanpa
+   `/usr/local/bin`**. Diperbaiki dengan `export PATH` di awal skrip.
+2. **`.env` laptop ikut tersalin** karena tar hanya mengecualikan
+   `.git`/`vendor`/`node_modules`. Isinya `APP_ENV=local`, `APP_DEBUG=true`,
+   `DB_USERNAME=root` tanpa password, dan kunci Reverb laptop — dan karena
+   skrip tidak menimpa `.env` yang ada, konfigurasi produksinya tidak pernah
+   dibuat. `APP_DEBUG=true` di server membocorkan seluruh isi `.env` di
+   halaman error. Skrip sekarang **menolak jalan** kalau menemukan `.env`
+   dengan `APP_ENV=local` atau `APP_DEBUG=true`.
+
+**Files changed** — `deploy/install.sh`, catatan ini.
+
+**DB changes** — `migrate --force` + `db:seed --force` dijalankan di container
+(database baru, bukan perubahan skema).
+
+**Known issues** — password tiga user seeder masih `password` di server yang
+terjangkau LAN; **ganti sebelum dipakai**. sshd di container masih `inactive`.
+Push ke GitHub belum jalan. Backup belum diatur. Test suite belum jalan di 8.5.
+
+**Next step** — matikan `php artisan serve` di laptop (dua server menjawab
+`/health` di satu subnet membuat penemuan otomatis ambigu — DEC-041), lalu
+setel operator app, lalu TV agent per station.
