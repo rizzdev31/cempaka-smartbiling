@@ -5419,5 +5419,23 @@ Flutter `api_config` 11/11.
 - `operator1` masih `password`, dan server terjangkau dari internet.
 - Test suite backend belum pernah jalan di PHP 8.5.
 
-**Next step** — putuskan OD-041 (endpoint/tombol pencabutan device), lalu
-ganti password `operator1`.
+### Registry TV di operator: `GET /devices` ternyata kode mati
+
+Keluhan "TV tidak terkontrol di operator, token kontrol tidak tersedia di
+tablet" ternyata **laporan yang benar**, bukan bug: pairing dijalankan dengan
+`curl`, dan TV menyerahkan `device_token` kepada pemanggil `/pair`.
+
+Yang memang rusak: `fetchDevices()` ada, izin `can:device.read` sudah
+mencakup OPERATOR, model lengkap — tapi tidak ada pemanggilnya. Jadi
+`GET /stations` menjadi satu-satunya sumber, dan payload itu membawa `device`
+tanpa `device_uid`: operator hanya tahu "station ini punya TV", bukan TV yang
+mana. Diperbaiki di DEC-055, lengkap dengan peringatan kalau tablet memegang
+TV yang tidak diakui server untuk station itu.
+
+Masih terbuka **OD-042**: wewenang kontrol TV masih lokal di tablet. Token
+kontrol endpoint lokal TV **adalah** token device Laravel, jadi hanya tablet
+yang melakukan pairing bisa mengendalikan TV — tablet kedua tidak akan pernah
+bisa. `TvLinkStore` sendiri menandai ini sebagai utang.
+
+**Next step** — putuskan OD-041 (pencabutan device) dan OD-042 (wewenang
+kontrol TV), lalu ganti password `operator1`.
