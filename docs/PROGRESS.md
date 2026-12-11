@@ -5229,3 +5229,52 @@ ke klien belum jalan meski Reverb di server aktif.
 
 **Next step** — tempel deploy key, push branch, lalu arahkan operator app ke
 `192.168.0.138:8000` dan daftarkan TV per station.
+
+### 2026-12-11 — Auto-deploy terbukti jalan, dan tiga bug yang hanya muncul saat dipakai
+
+Deploy key ditempel user dan 11 commit di-push. Server diubah dari salinan
+manual menjadi **git clone** (`/var/www/smartbilling`, branch
+`chore/sinkron-2026-11-15`), `.env` dipertahankan.
+
+**Auto-deploy diuji tanpa push baru**: HEAD server dimundurkan satu commit
+(`3543c48` → `34abe21`), timer dipicu, dan server **menyusul sendiri kembali
+ke `3543c48`**. Mekanismenya bekerja.
+
+**Tiga bug, semuanya ketemu karena diuji sungguhan — bukan karena dibaca ulang**
+
+| # | Bug | Akar masalah |
+|---|---|---|
+| 1 | `git` menolak: *detected dubious ownership* | `install.sh` men-`chown -R www-data` **seluruh** direktori termasuk `.git`. Git yang jalan sebagai root menolak repo milik user lain. Diperbaiki bukan dengan `safe.directory` (itu menutupi gejala) tapi dengan memisahkan kepemilikan: kode milik `root`, hanya `storage/` + `bootstrap/cache` milik `www-data`, `.env` jadi `root:www-data 640` supaya tetap terbaca php-fpm. **Proses web sekarang tidak bisa menulis ulang kodenya sendiri** |
+| 2 | Ownership salah **sebelum** git dipakai | `chown` ada di tahap 5, `git` di tahap 2 — skrip tidak pernah mencapai perbaikannya sendiri. Sekarang ownership dibetulkan sebelum git disentuh |
+| 3 | systemd gagal `203/EXEC` | `core.filemode=false` (normal di Windows) → bit executable **tidak terekam di git**, server menerima mode 644. Diperbaiki dua lapis: `git update-index --chmod=+x`, **dan** unit memanggil `/bin/bash <path>` supaya tidak bergantung pada bit itu |
+
+**Bahaya yang ditutup sekalian:** `install.sh` menjalankan `git reset --hard`,
+yang **menimpa berkas skrip itu sendiri saat sedang berjalan**. Bash membaca
+skrip sambil mengeksekusi, jadi bash bisa melanjutkan dari offset byte yang
+sama di isi yang berbeda — gagal dengan cara yang tidak bisa dijelaskan dan
+tidak bisa diulang. Skrip sekarang menjalankan ulang dirinya dari salinan di
+`/tmp` sebelum menyentuh git.
+
+**Pelajaran yang berlaku terus:** begitu server jadi git clone, **berkas yang
+diubah langsung di server akan tertimpa deploy berikutnya**. Perbaikan skrip
+harus di-commit lalu di-push; `pct push` hanya bertahan sampai deploy
+berikutnya. Itu sebabnya ketiga bug di atas sempat "kembali" setelah
+diperbaiki.
+
+**Files changed** — `deploy/install.sh`, `deploy/systemd/smartbilling-autodeploy.service`,
+`deploy/README.md`, catatan ini. Mode `deploy/install.sh` dan
+`deploy/autodeploy.sh` jadi 100755 di index.
+
+**DB changes** — tidak ada. **API/Events** — tidak berubah.
+
+**Tests** — auto-deploy end-to-end: lulus (mundur satu commit → menyusul
+sendiri). `/health`, `/login` tetap 200 sepanjang proses; aplikasi tidak
+pernah ikut mati saat jalur deploy-nya gagal.
+
+**Known issues** — perbaikan di atas **belum aktif di server** sampai di-push:
+server masih menjalankan `install.sh` dari commit, yang masih men-chown ke
+`www-data`. Jadi deploy berikutnya akan mematahkan ownership lagi sampai
+commit ini sampai ke GitHub.
+
+**Next step** — push, pastikan satu siklus deploy bersih, lalu arahkan
+operator app dan TV agent ke `192.168.0.138:8000`.

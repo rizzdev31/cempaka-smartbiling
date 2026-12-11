@@ -204,6 +204,18 @@ BRANCH=<branch> bash /var/www/smartbilling/deploy/install.sh
 
 Deploy key-nya harus sudah terpasang di GitHub lebih dulu — lihat §2.
 
+### Kenapa perbaikan skrip harus di-push, bukan dikirim manual
+
+Begitu server jadi git clone, `install.sh` menjalankan `git reset --hard` —
+jadi **berkas apa pun yang Anda ubah langsung di server akan tertimpa** pada
+deploy berikutnya, termasuk `install.sh` dan unit systemd itu sendiri. Satu-
+satunya cara perbaikan bertahan adalah commit lalu push.
+
+Skrip juga menjalankan ulang dirinya dari salinan di `/tmp` sebelum menyentuh
+git. Tanpa itu, `git reset --hard` mengganti berkas yang sedang dibaca bash
+dan eksekusinya bisa melanjutkan dari offset byte yang sama di isi yang
+berbeda — gagal dengan cara yang tidak bisa dijelaskan maupun diulang.
+
 ### Memeriksa
 
 ```bash

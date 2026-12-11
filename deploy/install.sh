@@ -27,6 +27,21 @@ die()  { printf '\033[1;31mXX  %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = "0" ] || die "jalankan sebagai root"
 
+# Skrip ini menjalankan `git reset --hard`, yang menimpa BERKAS SKRIP INI
+# SENDIRI saat ia sedang berjalan. Bash membaca skrip sambil mengeksekusinya,
+# jadi file yang berubah di tengah jalan bisa membuat bash melanjutkan dari
+# offset byte yang sama di isi yang berbeda — perintah terpotong, blok if
+# tanpa fi, kegagalan yang tidak bisa dijelaskan dan tidak bisa diulang.
+# Karena itu: langsung jalankan ulang dari salinan di /tmp, lalu git bebas
+# mengganti berkas aslinya.
+if [ "${SB_SELF_EXEC:-0}" != "1" ]; then
+  _self="$(mktemp /tmp/sb-install.XXXXXX)"
+  cat "$0" > "$_self"
+  export SB_SELF_EXEC=1
+  exec bash "$_self" "$@"
+fi
+trap 'rm -f -- "$0"' EXIT
+
 # `pct exec` memberi PATH minimal (/sbin:/bin:/usr/sbin:/usr/bin) tanpa
 # /usr/local/bin — tempat Composer dipasang. Tanpa baris ini, `composer install`
 # gagal "command not found" padahal Composer baru saja terpasang dengan benar.
@@ -64,6 +79,18 @@ if ! command -v composer >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------- 2. kode
+# Git menolak bekerja di repo milik user lain ("detected dubious ownership").
+# Skrip ini jalan sebagai root, jadi kepemilikan harus sudah benar SEBELUM git
+# dipakai — bukan di tahap 5. Versi awal skrip ini men-chown seluruh direktori
+# ke www-data, lalu mogok di sini pada jalan berikutnya: git gagal di tahap 2
+# dan chown yang membetulkannya tidak pernah tercapai.
+# Jangan ganti dengan `git config --global safe.directory` — itu menutupi
+# gejala dan membiarkan proses web tetap bisa menulis ulang kodenya sendiri.
+if [ -d "$APP_DIR" ] && [ "$(stat -c %U "$APP_DIR")" != "root" ]; then
+  say "Membetulkan kepemilikan $APP_DIR ke root sebelum memakai git"
+  chown -R root:root "$APP_DIR"
+fi
+
 if [ "${SKIP_GIT:-0}" = "1" ]; then
   say "SKIP_GIT=1 — memakai kode yang sudah ada di $APP_DIR"
   [ -d "$BACKEND" ] || die "$BACKEND tidak ada. Kirim dulu kodenya ke $APP_DIR."
@@ -178,8 +205,22 @@ say "Cache config/route/view"
 "$PHP" artisan view:cache
 # Ingat: sesudah config:cache, mengubah .env tidak berpengaruh sampai config:clear
 
-chown -R www-data:www-data "$APP_DIR"
+# Kepemilikan file sengaja dipisah, bukan `chown -R www-data` ke semuanya:
+#
+#   1. Kode aplikasi milik root. Proses web TIDAK boleh bisa menulis ulang
+#      kodenya sendiri — satu celah upload jadi jauh lebih mahal kalau bisa.
+#   2. `.git` milik root juga. Kalau ia milik www-data, git yang berjalan
+#      sebagai root menolaknya dengan "detected dubious ownership" dan
+#      auto-deploy mati total.
+#   3. Yang benar-benar perlu ditulis Laravel hanya storage/ dan
+#      bootstrap/cache.
+#   4. `.env` harus tetap terbaca php-fpm (www-data) tapi tidak oleh yang lain
+#      — jadi root:www-data 640, bukan 600 milik root.
+chown -R root:root "$APP_DIR"
+chown -R www-data:www-data "$BACKEND/storage" "$BACKEND/bootstrap/cache"
 chmod -R u+rwX,g+rwX "$BACKEND/storage" "$BACKEND/bootstrap/cache"
+chown root:www-data "$BACKEND/.env"
+chmod 640 "$BACKEND/.env"
 
 # ---------------------------------------------------------------- 6. nginx
 say "Memasang nginx di port ${HTTP_PORT}"
