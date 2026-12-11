@@ -114,18 +114,40 @@ class ApiConfig extends ChangeNotifier {
   static String normalizeBaseUrl(String raw) {
     var v = raw.trim();
     if (v.isEmpty) return _defaultBaseUrl;
+
+    /*
+     * Dua jalur hidup berdampingan, dan tebakannya harus mengikuti apa yang
+     * diketik operator — bukan sebaliknya:
+     *
+     *   192.168.0.138        -> http://192.168.0.138:8000   server di LAN
+     *   cempaka.example.com  -> https://cempaka.example.com  reverse proxy
+     *
+     * Sebelum ada reverse proxy, `:8000` ditambahkan ke APA PUN yang tidak
+     * menyebut port. Akibatnya nama domain berubah jadi `domain:8000` dan
+     * tidak bisa dihubungi — proxy melayani 443, bukan 8000.
+     */
     if (!v.startsWith('http://') && !v.startsWith('https://')) {
-      v = 'http://$v';
+      final hasPort = RegExp(r'^[^/:]+:\d+').hasMatch(v);
+      final host = v.split('/').first.split(':').first;
+      // IP mentah tanpa port = server lokasi di LAN; nama domain = proxy TLS.
+      v = (!_isIpv4(host) && !hasPort) ? 'https://$v' : 'http://$v';
     }
+
     while (v.endsWith('/')) {
       v = v.substring(0, v.length - 1);
     }
-    // Kalau hanya host tanpa port, pakai 8000 (default artisan serve).
-    if (!_hasExplicitPort(v)) {
+
+    // `:8000` hanya untuk http, kebiasaan LAN. https lewat reverse proxy
+    // memakai 443; menambahkan port di situ mematikan koneksinya.
+    if (!_hasExplicitPort(v) && v.startsWith('http://')) {
       v = '$v:8000';
     }
     return v;
   }
+
+  static final _ipv4Re = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+
+  static bool _isIpv4(String host) => _ipv4Re.hasMatch(host);
 
   /// `Uri.hasPort` tidak bisa dipakai di sini: Dart menganggap `:80` pada
   /// `http://` dan `:443` pada `https://` sebagai port default lalu

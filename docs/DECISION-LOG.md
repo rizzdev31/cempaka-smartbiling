@@ -2291,3 +2291,78 @@ Logo: dibundel per build, atau diunduh dari server per tenant? · Warna: ikut te
 ## Open Decisions dari PRD §35 yang masih berlaku
 
 Spesifikasi VPS · domain & subdomain · exact TV lock/unlock mechanism · Device Owner/Lock Task/Accessibility/HDMI behavior · booking grace period & late arrival · booking cancellation/refund · Midtrans setup/webhook/MDR/settlement · backup retention & secondary storage · guest bandwidth policy · notification provider & consent.
+
+---
+
+## DEC-053 — Klien mencoba LAN dulu, domain publik sebagai cadangan
+**Tanggal:** 11 Des 2026 · **Status:** APPROVED · **Mengubah:** DEC-041 (penemuan server), alasan DEC-004 · **Tidak mengubah:** DEC-051
+
+Permintaan user 11 Des: server lokasi dipasang di belakang reverse proxy
+dengan nama domain, supaya bisa dihubungi dari luar lokasi — IP Proxmox-nya
+lokal. Ditanyakan balik apakah domain menjadi satu-satunya jalur; user
+memilih **LAN dulu, domain cadangan**.
+
+### Urutan yang mengikat
+
+```
+1. http://<ip-lokasi>:8000           LAN, ~1 ms, tidak butuh internet
+2. https://<domain>                  lewat reverse proxy, butuh internet
+```
+
+Urutannya **tidak boleh dibalik**, dan ini alasan utamanya: kalau klien
+selalu lewat domain, maka **internet mati = rental berhenti total**. Tidak
+bisa memulai sesi, tidak bisa checkout, tidak bisa menerima pembayaran.
+Lewat LAN, server tetap melayani meski ISP mati. Itulah inti DEC-004 —
+tablet tidak pernah butuh internet — dan jalur domain adalah **tambahan**
+untuk akses dari luar, bukan penggantinya.
+
+DEC-051 tetap utuh: yang menulis tetap Laravel di lokasi. Proxy hanya
+meneruskan, tidak menyimpan dan tidak menulis.
+
+### Yang berubah di klien
+
+| | Sebelum | Sesudah |
+|---|---|---|
+| `normalizeBaseUrl` IP tanpa port | `http://ip:8000` | sama |
+| `normalizeBaseUrl` domain tanpa port | `https://domain:8000` — **mati** | `https://domain` |
+| `normalizeBaseUrl` domain tanpa skema | `http://...` | `https://...` |
+
+Perilaku lama bukan kecelakaan: test lamanya tertulis *"Tahap 3A: masih di
+port 8000 **sampai ada reverse proxy**"*. Proxy-nya sekarang ada. Nama domain
+yang diberi `:8000` tidak bisa dihubungi — proxy melayani 443.
+
+`ServerDiscovery` (pemindai subnet, DEC-041) **tetap** dan tetap hanya port
+8000. Ia melayani jalur 1 saja; domain tidak pernah ditemukan dengan memindai
+dan harus dikonfigurasi. Dari emulator, pemindaian itu memang tidak berguna:
+emulator ada di subnet NAT-nya sendiri (10.0.2.x), bukan di LAN.
+
+### Server: proxy harus dipercaya secara eksplisit
+
+`TRUSTED_PROXIES` (`config/proxy.php`), diisi **alamat proxy saja**.
+
+**Bukan `*`.** Server ini juga dihubungi langsung di LAN pada port 8000, jadi
+mempercayai semua pengirim membuat tablet mana pun bisa memalsukan
+`X-Forwarded-For` — dan IP itu masuk ke audit log pembayaran.
+
+Dua jebakan yang sudah memakan waktu, keduanya gagal tanpa pesan apa pun:
+
+1. **`trustProxies()` di `bootstrap/app.php` membaca `env()` saat bootstrap.**
+   `deploy/install.sh` menjalankan `config:cache`, dan dengan config ter-cache
+   Laravel tidak memuat `.env` — `env()` jadi `null` dan proxy berhenti
+   dipercaya. `TrustLocationProxy` membaca `config()` saat request.
+2. **`TrustProxies` bawaan Laravel ada di stack global** dan memanggil
+   `setTrustedProxies` dengan nilainya sendiri. Middleware yang hanya
+   di-`prepend` akan ditimpa olehnya. Karena itu dipakai `$middleware->replace()`,
+   mengambil posisinya.
+
+Tanpa ini, `GET https://domain/admin` menjawab `Location: http://domain/login`
+— turun kelas ke HTTP polos sambil membawa cookie sesi Admin Web.
+
+### Masih terbuka
+
+- **OD-039 NEEDS DECISION — Reverb lewat domain.** WebSocket (8080) belum
+  diteruskan proxy, jadi realtime hanya jalan di jalur LAN. Belum ada klien
+  Reverb di Flutter/Kotlin, jadi ini belum menghalangi apa pun.
+- **OD-040 NEEDS DECISION — redirect HTTP→HTTPS di proxy.** Jalur domain
+  masih menjawab HTTP polos. Tempatnya di proxy/Cloudflare ("Always Use
+  HTTPS"), bukan di Laravel.

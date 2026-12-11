@@ -5,6 +5,7 @@ use App\Http\Middleware\EnforceIdempotency;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\EnsureWebAdmin;
 use App\Http\Middleware\ServerTime;
+use App\Http\Middleware\TrustLocationProxy;
 use App\Support\Api\ApiResponse;
 use App\Support\Api\ErrorCode;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -56,6 +57,23 @@ return Application::configure(basePath: dirname(__DIR__))
         // idempotent yang diputar ulang mendapat server_time baru, bukan yang
         // tersimpan saat request pertama.
         $middleware->prepend(ServerTime::class);
+
+        /*
+         * MENGGANTIKAN TrustProxies bawaan Laravel, bukan ditambahkan di
+         * depannya (DEC-053).
+         *
+         * TrustProxies bawaan ada di stack global dan memanggil
+         * `setTrustedProxies` dengan nilainya sendiri. Kalau middleware kita
+         * hanya di-`prepend`, bawaan itu jalan SESUDAHNYA dan menimpa
+         * setelan kita — request lewat domain HTTPS tetap dianggap HTTP, dan
+         * tidak ada error apa pun yang muncul. `replace` memakai posisinya,
+         * jadi tidak ada yang menimpa dan urutannya tetap benar: skema sudah
+         * betul sebelum URL, redirect, dan `$request->ip()` memakainya.
+         */
+        $middleware->replace(
+            \Illuminate\Http\Middleware\TrustProxies::class,
+            TrustLocationProxy::class,
+        );
 
         $middleware->alias([
             'idempotency' => EnforceIdempotency::class,

@@ -46,11 +46,38 @@ void main() {
       );
     });
 
-    test('nama domain tanpa port tetap dapat 8000', () {
-      // Tahap 3A: masih di port 8000 sampai ada reverse proxy.
+    /*
+     * Perilaku ini BERUBAH saat reverse proxy ada (DEC-053). Sebelumnya `:8000`
+     * ditambahkan ke apa pun tanpa port, termasuk nama domain — dan proxy
+     * melayani 443, bukan 8000, jadi alamatnya tidak bisa dihubungi.
+     */
+    test('nama domain https TIDAK diberi port: proxy melayani 443', () {
       expect(
         ApiConfig.normalizeBaseUrl('https://billing.example.com'),
-        'https://billing.example.com:8000',
+        'https://billing.example.com',
+      );
+    });
+
+    test('nama domain tanpa skema dianggap https lewat proxy', () {
+      expect(
+        ApiConfig.normalizeBaseUrl('cempaka.example.com'),
+        'https://cempaka.example.com',
+      );
+    });
+
+    test('IP mentah tanpa port tetap http:8000 - itu server di LAN', () {
+      expect(
+        ApiConfig.normalizeBaseUrl('192.168.0.138'),
+        'http://192.168.0.138:8000',
+      );
+    });
+
+    test('domain yang menyebut port dihormati apa adanya', () {
+      // Operator yang mengetik port jelas-jelas memaksudkan jalur langsung,
+      // bukan proxy TLS.
+      expect(
+        ApiConfig.normalizeBaseUrl('cempaka.example.com:8000'),
+        'http://cempaka.example.com:8000',
       );
     });
   });

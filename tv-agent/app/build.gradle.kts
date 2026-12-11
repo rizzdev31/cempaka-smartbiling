@@ -20,6 +20,23 @@ android {
 
         versionCode = 1
         versionName = "0.1.0"
+
+        /*
+         * Alamat publik lewat reverse proxy — cadangan kalau LAN diam
+         * (DEC-053). Kosong = tidak ada cadangan, TV hanya jalan di LAN.
+         *
+         * Datang dari properti Gradle, TIDAK ditulis di sini: alamat adalah
+         * detail satu lokasi, dan CLAUDE.md §4 melarang base URL di-hardcode.
+         *
+         *   ./gradlew assembleDebug -PtvFallbackApiBaseUrl=https://contoh.com
+         *
+         * atau satu baris di ~/.gradle/gradle.properties (tidak di-commit).
+         */
+        buildConfigField(
+            "String",
+            "FALLBACK_API_BASE_URL",
+            "\"${project.findProperty("tvFallbackApiBaseUrl") ?: ""}\"",
+        )
     }
 
     buildTypes {

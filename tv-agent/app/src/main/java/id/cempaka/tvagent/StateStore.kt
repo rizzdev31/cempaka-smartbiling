@@ -59,6 +59,19 @@ class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddres
         prefs.edit().putString(KEY_API_BASE, baseUrl).commit()
     }
 
+    /**
+     * Alamat publik lewat reverse proxy — cadangan saat LAN diam (DEC-053).
+     *
+     * Dibaca dari BuildConfig, bukan disimpan di prefs: ia TIDAK ditemukan
+     * dengan memindai dan tidak pernah berubah sendiri, jadi menyimpannya
+     * hanya menambah satu nilai basi yang bisa bertahan setelah build baru.
+     *
+     * Kosong diubah jadi `null` supaya `ServerConnector` tidak perlu tahu
+     * bedanya "tidak dikonfigurasi" dan "string kosong".
+     */
+    override val fallbackApiBaseUrl: String?
+        get() = BuildConfig.FALLBACK_API_BASE_URL.takeIf { it.isNotBlank() }
+
     // ── Pairing ───────────────────────────────────────────────────────
 
     /** Token yang harus dibawa setiap perintah operator. Null = belum pair. */

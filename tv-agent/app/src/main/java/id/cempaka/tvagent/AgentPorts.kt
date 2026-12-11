@@ -45,4 +45,13 @@ interface ServerAddressStore {
     val apiBaseUrl: String?
 
     fun rememberApiBaseUrl(baseUrl: String)
+
+    /**
+     * Alamat publik lewat reverse proxy, mis. `https://billing.example.com`,
+     * atau `null` kalau lokasi ini tidak punya (DEC-053).
+     *
+     * Dipakai HANYA kalau LAN tidak menjawab. Punya nilai default supaya
+     * implementor lama tetap jalan tanpa cadangan.
+     */
+    val fallbackApiBaseUrl: String? get() = null
 }
