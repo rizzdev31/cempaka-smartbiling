@@ -49,6 +49,17 @@ class DeviceService
                 );
             }
 
+            $stationCode = isset($input['station_code'])
+                ? strtoupper(trim((string) $input['station_code']))
+                : null;
+
+            if ($stationCode !== null && $stationCode !== strtoupper($station->code)) {
+                throw ApiException::unprocessable(
+                    ErrorCode::ENROLLMENT_CODE_STATION_MISMATCH,
+                    'Kode pendaftaran bukan milik station yang dipilih.',
+                );
+            }
+
             $device = Device::query()->lockForUpdate()
                 ->where('device_uid', $input['device_uid'])
                 ->first();

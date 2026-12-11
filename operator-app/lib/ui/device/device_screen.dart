@@ -42,7 +42,11 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final dash = context.read<DashboardController>();
     final sync = context.read<TvSyncService>();
 
-    if (!dash.hasData) await dash.load();
+    if (dash.hasData) {
+      await dash.refresh();
+    } else {
+      await dash.load();
+    }
     if (!mounted) return;
 
     for (final station in dash.stations) {
@@ -61,8 +65,10 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final ok = await showConfirmDialog(
       context,
       title: 'Lepas TV dari ${station.code}?',
-      message: 'TV akan kembali menampilkan kode pairing dan berhenti '
-          'menerima perintah dari station ini.',
+      message:
+          'TV berhenti menerima perintah lokal. Catatan device di '
+          'Laravel tetap ada dan perlu diatur ulang oleh Admin sebelum '
+          'device lain didaftarkan ke station ini.',
       confirmLabel: 'Lepas TV',
       destructive: true,
     );
@@ -128,12 +134,14 @@ class _DeviceScreenState extends State<DeviceScreen> {
                       child: _StationRow(
                         station: station,
                         status: sync.statusFor(station.id),
+                        serverDevice: station.device,
                         busy: sync.isBusy(station.id),
                         onPair: () => _pair(station),
                         onUnpair: () => _unpair(station),
                         onResend: () => _resend(station),
-                        onRefresh: () =>
-                            context.read<TvSyncService>().refreshStatus(station.id),
+                        onRefresh: () => context
+                            .read<TvSyncService>()
+                            .refreshStatus(station.id),
                       ),
                     ),
                 ],
@@ -168,8 +176,11 @@ class _SampleDataNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.science_outlined,
-              size: 18, color: AppColors.tertiaryContainer),
+          const Icon(
+            Icons.science_outlined,
+            size: 18,
+            color: AppColors.tertiaryContainer,
+          ),
           const SizedBox(width: AppSpacing.sm + 2),
           Expanded(
             child: Column(
@@ -189,8 +200,9 @@ class _SampleDataNotice extends StatelessWidget {
                   'nominal berasal dari data contoh — timer yang tampil di TV '
                   'memang benar dikirim, hanya isinya belum dari transaksi '
                   'sungguhan.',
-                  style: AppTypography.bodySm
-                      .copyWith(color: AppColors.onSurfaceVariant),
+                  style: AppTypography.bodySm.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -211,8 +223,27 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final total = dash.stations.length;
-    final linked = sync.linkedCount;
+    final stations = dash.stations;
+    final online = stations.where((station) {
+      if (sync.isLinked(station.id)) {
+        return sync.statusFor(station.id).health == TvLinkHealth.online;
+      }
+      return station.device?.status == DeviceStatus.online;
+    }).length;
+    final problems = stations.where((station) {
+      if (sync.isLinked(station.id)) {
+        final health = sync.statusFor(station.id).health;
+        return health == TvLinkHealth.unreachable ||
+            health == TvLinkHealth.rejected;
+      }
+      return station.device != null &&
+          station.device!.status != DeviceStatus.online;
+    }).length;
+    final notRegistered = stations
+        .where(
+          (station) => !sync.isLinked(station.id) && station.device == null,
+        )
+        .length;
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -220,22 +251,22 @@ class _Summary extends StatelessWidget {
       child: Row(
         children: [
           _Count(
-            value: sync.onlineCount,
+            value: online,
             label: 'Tersambung',
             color: AppColors.secondary,
           ),
           const SizedBox(width: AppSpacing.lg),
           _Count(
-            value: sync.problemCount,
+            value: problems,
             label: 'Bermasalah',
-            color: sync.problemCount > 0
+            color: problems > 0
                 ? AppColors.statusExpired
                 : AppColors.onSurfaceVariant,
           ),
           const SizedBox(width: AppSpacing.lg),
           _Count(
-            value: total - linked,
-            label: 'Belum dipasang',
+            value: notRegistered,
+            label: 'Belum terdaftar',
             color: AppColors.outline,
           ),
           const Spacer(),
@@ -243,8 +274,7 @@ class _Summary extends StatelessWidget {
             child: Text(
               'Perintah dikirim langsung ke TV lewat jaringan lokal',
               textAlign: TextAlign.right,
-              style:
-                  AppTypography.labelSm.copyWith(color: AppColors.outline),
+              style: AppTypography.labelSm.copyWith(color: AppColors.outline),
             ),
           ),
         ],
@@ -254,11 +284,7 @@ class _Summary extends StatelessWidget {
 }
 
 class _Count extends StatelessWidget {
-  const _Count({
-    required this.value,
-    required this.label,
-    required this.color,
-  });
+  const _Count({required this.value, required this.label, required this.color});
 
   final int value;
   final String label;
@@ -275,8 +301,9 @@ class _Count extends StatelessWidget {
           Text('$value', style: AppTypography.moneyLg.copyWith(color: color)),
           Text(
             label,
-            style: AppTypography.labelSm
-                .copyWith(color: AppColors.onSurfaceVariant),
+            style: AppTypography.labelSm.copyWith(
+              color: AppColors.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -290,6 +317,7 @@ class _StationRow extends StatelessWidget {
   const _StationRow({
     required this.station,
     required this.status,
+    required this.serverDevice,
     required this.busy,
     required this.onPair,
     required this.onUnpair,
@@ -299,32 +327,58 @@ class _StationRow extends StatelessWidget {
 
   final Station station;
   final TvLinkStatus status;
+  final DeviceSummary? serverDevice;
   final bool busy;
   final Future<void> Function() onPair;
   final Future<void> Function() onUnpair;
   final Future<void> Function() onResend;
   final Future<void> Function() onRefresh;
 
-  Color get _color => switch (status.health) {
-        TvLinkHealth.online => AppColors.secondary,
-        TvLinkHealth.unreachable => AppColors.statusExpired,
-        TvLinkHealth.rejected => AppColors.statusWarning,
-        TvLinkHealth.unlinked => AppColors.outline,
-      };
+  bool get _serverOnly => status.link == null && serverDevice != null;
 
-  String get _label => switch (status.health) {
-        TvLinkHealth.online => 'Tersambung',
-        TvLinkHealth.unreachable => 'Tidak merespons',
-        TvLinkHealth.rejected => 'Pairing ditolak',
-        TvLinkHealth.unlinked => 'Belum dipasang',
+  Color get _color {
+    if (_serverOnly) {
+      return switch (serverDevice!.status) {
+        DeviceStatus.online => AppColors.secondary,
+        DeviceStatus.offline => AppColors.statusExpired,
+        DeviceStatus.unknown => AppColors.outline,
       };
+    }
+    return switch (status.health) {
+      TvLinkHealth.online => AppColors.secondary,
+      TvLinkHealth.unreachable => AppColors.statusExpired,
+      TvLinkHealth.rejected => AppColors.statusWarning,
+      TvLinkHealth.unlinked => AppColors.outline,
+    };
+  }
 
-  IconData get _icon => switch (status.health) {
-        TvLinkHealth.online => Icons.tv,
-        TvLinkHealth.unreachable => Icons.tv_off,
-        TvLinkHealth.rejected => Icons.link_off,
-        TvLinkHealth.unlinked => Icons.add_to_queue,
+  String get _label {
+    if (_serverOnly) {
+      return switch (serverDevice!.status) {
+        DeviceStatus.online => 'Online di Laravel',
+        DeviceStatus.offline => 'Offline di Laravel',
+        DeviceStatus.unknown => 'Status Laravel tidak diketahui',
       };
+    }
+    return switch (status.health) {
+      TvLinkHealth.online => 'Tersambung',
+      TvLinkHealth.unreachable => 'Tidak merespons',
+      TvLinkHealth.rejected => 'Pairing ditolak',
+      TvLinkHealth.unlinked => 'Belum dipasang',
+    };
+  }
+
+  IconData get _icon {
+    if (_serverOnly && serverDevice!.status == DeviceStatus.offline) {
+      return Icons.tv_off;
+    }
+    return switch (status.health) {
+      TvLinkHealth.online => Icons.tv,
+      TvLinkHealth.unreachable => Icons.tv_off,
+      TvLinkHealth.rejected => Icons.link_off,
+      TvLinkHealth.unlinked => Icons.add_to_queue,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -344,15 +398,17 @@ class _StationRow extends StatelessWidget {
                     children: [
                       Text(
                         station.code,
-                        style: AppTypography.headlineSm
-                            .copyWith(color: AppColors.onSurface),
+                        style: AppTypography.headlineSm.copyWith(
+                          color: AppColors.onSurface,
+                        ),
                       ),
                       if (station.consoleType != null) ...[
                         const SizedBox(width: AppSpacing.sm),
                         Text(
                           station.consoleType!,
-                          style: AppTypography.labelSm
-                              .copyWith(color: AppColors.outline),
+                          style: AppTypography.labelSm.copyWith(
+                            color: AppColors.outline,
+                          ),
                         ),
                       ],
                       const SizedBox(width: AppSpacing.sm),
@@ -369,6 +425,8 @@ class _StationRow extends StatelessWidget {
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
+                      else if (_serverOnly)
+                        _BackendLastContact(device: serverDevice!)
                       else
                         _LastContact(status: status),
                     ],
@@ -391,6 +449,13 @@ class _StationRow extends StatelessWidget {
     final info = status.info;
 
     if (link == null) {
+      if (serverDevice != null) {
+        return Text(
+          'Terdaftar di Laravel · ${serverDevice!.appVersion ?? 'versi tidak diketahui'}. '
+          'Token kontrol lokal tidak tersedia di tablet ini.',
+          style: AppTypography.bodySm.copyWith(color: AppColors.outline),
+        );
+      }
       return Text(
         'Pasangkan TV supaya timer dan sesi tampil di layarnya.',
         style: AppTypography.bodySm.copyWith(color: AppColors.outline),
@@ -413,6 +478,14 @@ class _StationRow extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
+        if (serverDevice != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Laravel: ${serverDevice!.status.wire}'
+            '${serverDevice!.lastSeenAt == null ? '' : ' · heartbeat ${formatRelative(serverDevice!.lastSeenAt!, ServerTime.instance.now)}'}',
+            style: AppTypography.labelSm.copyWith(color: AppColors.outline),
+          ),
+        ],
         if (status.lastError != null) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
@@ -434,6 +507,13 @@ class _StationRow extends StatelessWidget {
 
   Widget _actions(BuildContext context) {
     if (status.link == null) {
+      if (serverDevice != null) {
+        return Text(
+          'Jika token operator hilang, minta Admin mengatur ulang pemetaan '
+          'device sebelum mendaftarkannya kembali.',
+          style: AppTypography.bodySm.copyWith(color: AppColors.outline),
+        );
+      }
       return Align(
         alignment: Alignment.centerLeft,
         child: AsyncButton(
@@ -496,8 +576,11 @@ class _ExpectedOnTv extends StatelessWidget {
     if (session == null) {
       return Row(
         children: [
-          const Icon(Icons.desktop_access_disabled_outlined,
-              size: 13, color: AppColors.outline),
+          const Icon(
+            Icons.desktop_access_disabled_outlined,
+            size: 13,
+            color: AppColors.outline,
+          ),
           const SizedBox(width: AppSpacing.xs + 2),
           Text(
             'Di TV: layar idle',
@@ -510,13 +593,17 @@ class _ExpectedOnTv extends StatelessWidget {
     if (session.status == SessionStatus.pendingPayment) {
       return Row(
         children: [
-          const Icon(Icons.schedule,
-              size: 13, color: AppColors.statusPendingPayment),
+          const Icon(
+            Icons.schedule,
+            size: 13,
+            color: AppColors.statusPendingPayment,
+          ),
           const SizedBox(width: AppSpacing.xs + 2),
           Text(
             'Di TV: menunggu pembayaran',
-            style: AppTypography.labelSm
-                .copyWith(color: AppColors.statusPendingPayment),
+            style: AppTypography.labelSm.copyWith(
+              color: AppColors.statusPendingPayment,
+            ),
           ),
         ],
       );
@@ -534,8 +621,11 @@ class _ExpectedOnTv extends StatelessWidget {
 
         return Row(
           children: [
-            const Icon(Icons.timer_outlined,
-                size: 13, color: AppColors.secondary),
+            const Icon(
+              Icons.timer_outlined,
+              size: 13,
+              color: AppColors.secondary,
+            ),
             const SizedBox(width: AppSpacing.xs + 2),
             Text(
               text,
@@ -570,6 +660,30 @@ class _LastContact extends StatelessWidget {
     return Consumer<AppTicker>(
       builder: (context, _, __) => Text(
         formatRelative(at, ServerTime.instance.now),
+        style: AppTypography.labelSm.copyWith(color: AppColors.outline),
+      ),
+    );
+  }
+}
+
+class _BackendLastContact extends StatelessWidget {
+  const _BackendLastContact({required this.device});
+
+  final DeviceSummary device;
+
+  @override
+  Widget build(BuildContext context) {
+    final at = device.lastSeenAt;
+    if (at == null) {
+      return Text(
+        'belum ada heartbeat',
+        style: AppTypography.labelSm.copyWith(color: AppColors.outline),
+      );
+    }
+
+    return Consumer<AppTicker>(
+      builder: (context, _, __) => Text(
+        'heartbeat ${formatRelative(at, ServerTime.instance.now)}',
         style: AppTypography.labelSm.copyWith(color: AppColors.outline),
       ),
     );

@@ -110,9 +110,8 @@ class TvAgentInfo {
 
 /// Pasangan station ↔ agen TV yang sudah ditetapkan operator.
 ///
-/// Disimpan di perangkat operator. Token device ada di sini karena agen
-/// menerbitkannya saat pairing; nanti (Tahap 2) penerbitnya Laravel dan
-/// kelas ini tinggal menyimpan referensi.
+/// Disimpan di perangkat operator. Token device diterbitkan Laravel saat
+/// enrollment dan dipakai operator untuk mengirim perintah lokal ke TV.
 class TvLink {
   const TvLink({
     required this.stationId,

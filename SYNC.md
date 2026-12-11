@@ -4,7 +4,7 @@
 > setiap ada perubahan backend. Kalau tidak ada nama Anda di bagian
 > "Perlu dikerjakan", tidak ada yang perlu Anda lakukan.
 
-**Terakhir diperbarui:** 15 November 2026 · **Kontrak:** `v1 DRAFT 20`
+**Terakhir diperbarui:** 25 November 2026 · **Kontrak:** `v1 DRAFT 21`
 
 > **Perubahan batas kerja (10 Okt):** user mencabut aturan "backend saja".
 > Claude sekarang juga menyentuh `operator-app/` dan `tv-agent/`.
@@ -19,7 +19,7 @@
 | **Backend (Laravel)** | Tahap 0 **SELESAI**. 40 endpoint, 9 event realtime, 520 test lulus |
 | **Admin Web (Blade)** | Login + **11 halaman** di `/admin` (termasuk **Laporan**), data nyata, **penuh layar**, **menyegarkan otomatis**. Bisa ubah harga, stok, status F&B, shift, pengeluaran kasir, **dan menambah/mengubah station, tipe konsol, serta data customer** (DEC-044 s/d 050) |
 | **Operator app (Flutter)** | **Memakai data server sungguhan (11 Okt).** Layar masuk + gate auth + token tersimpan; `ApiBillingRepository` menggantikan fake. 237 test lulus. Belum ada: klien Reverb, dan `ServerConnector().connect()` belum dipanggil otomatis |
-| **TV Agent (Kotlin)** | Kiosk + timer jalan, sudah bisa **menemukan** server, tapi **belum bicara** dengan Laravel — masih menerima perintah langsung dari tablet. **15 Nov:** idle berlogo + nomor station, video pembuka saat sesi dimulai, lalu layar menunggu HDMI (DEC-052). 55 test lulus; serah terima HDMI **belum diuji di TV aktual** (OD-036) |
+| **TV Agent (Kotlin)** | Kiosk + timer; enrollment ke Laravel, token persisten, pemulihan state, dan heartbeat 30 detik sudah dibuat. Emulator terdaftar di ST01; setelah ADB reboot service otomatis mulai dan heartbeat Laravel kembali setelah route Wi-Fi emulator dipulihkan. Tidak perlu pairing ulang. AVD sempat boot tanpa default route; TV fisik belum diuji. Kontrol lokal masih HTTP; Reverb belum ada |
 
 ---
 
@@ -54,7 +54,7 @@ paling penting:
 | `items[0]` selalu rental | Postpaid **tidak punya** baris rental sampai checkout |
 | Operator tidak boleh daftarkan member | **Boleh** — tombolnya harus muncul |
 
-Detail lengkap: `docs/contracts/CHANGELOG.md` DRAFT 6 s/d 20.
+Detail lengkap: `docs/contracts/CHANGELOG.md` DRAFT 6 s/d 21.
 
 ---
 
@@ -63,15 +63,17 @@ Detail lengkap: `docs/contracts/CHANGELOG.md` DRAFT 6 s/d 20.
 | # | Pekerjaan |
 |---|---|
 | ✅ | **Penemuan server otomatis** — `ServerDiscovery.kt` + `ServerConnector.kt` |
-| 1 | Panggil `ServerConnector(store).connect()` saat boot, sebelum request pertama |
-| 2 | `POST /devices/register` pakai kode station, simpan `device_token` permanen |
-| 3 | `POST /devices/heartbeat` tiap 30 detik, kirim `known_session_id` + `known_end_at` |
-| 4 | `GET /devices/me/state` saat boot & reconnect |
-| 5 | Subscribe `private-station.{code}` lewat `X-Device-Token` |
+| ✅ | Panggil `ServerConnector(store).connect()` saat request backend pertama setelah boot |
+| ✅ | `POST /devices/register` memakai enrollment code dari Laravel Admin dan menyimpan token server + `device_uid` |
+| ✅ | `POST /devices/heartbeat` tiap 30 detik, kirim `known_session_id` + `known_end_at` |
+| ✅ | `GET /devices/me/state` saat boot dan setiap rekonsiliasi |
+| 1 | Subscribe `private-station.{code}` lewat `X-Device-Token` (Reverb belum dipakai) |
 
-`ServerConnector` sudah ada dan sudah diuji, tapi **belum dipanggil dari
-`AgentService`** — alamatnya tersimpan di `StateStore.apiBaseUrl`, siap
-dipakai klien API yang akan ditulis.
+Sesudah proses dimulai, `AgentService` langsung membaca state backend lalu
+mengirim heartbeat setiap 30 detik. `StateStore` mempertahankan token,
+`device_uid`, dan alamat server setelah restart. Perangkat ditandai ONLINE
+oleh Laravel saat heartbeat diterima; setelah lebih dari 120 detik tanpa
+heartbeat statusnya OFFLINE.
 
 ### Aturan yang mengikat tampilan TV
 
@@ -312,6 +314,7 @@ Spesifikasi LXC sudah ditulis dari pembacaan node `pve` yang sebenarnya:
 
 | Tanggal | Isi |
 |---|---|
+| 25 Nov 2026 | **DRAFT 21** — TV Agent bicara ke Laravel: `POST /devices/register` dengan `station_code` sebagai pemeriksaan silang (`ENROLLMENT_CODE_STATION_MISMATCH`), token persisten, `GET /devices/me/state`, heartbeat 30 detik. Emulator terdaftar di ST01 dan selamat `adb reboot` tanpa pairing ulang. TV fisik dan Reverb belum |
 | 15 Nov 2026 | **DEC-052**: TV Agent — idle berlogo, video pembuka, serah terima HDMI. Belum diuji di TV aktual (OD-036) |
 | 15 Nov 2026 | **DEC-051**: server lokasi pemegang kebenaran, pusat satu arah. ROADMAP 3A ditulis ulang. Spesifikasi LXC Proxmox ditambahkan. `config/database.php` tidak lagi jatuh ke SQLite |
 | 12 Okt 2026 | **DEC-050** — halaman **Laporan** jadi. HPP dibekukan ke baris order. Bug: `whereBetween` membuat transaksi tengah malam terhitung dua hari — Dashboard dan Laporan beda Rp 48.000. Sebelas halaman dirapikan ke satu skala padding & jarak |

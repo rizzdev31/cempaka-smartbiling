@@ -7,7 +7,7 @@ package id.cempaka.tvagent
  * `display.mode`) supaya tidak perlu diterjemahkan saat Reverb masuk.
  */
 enum class DisplayMode {
-    /** Belum dipasangkan ke operator. Menampilkan kode pairing. */
+    /** Belum didaftarkan. Menampilkan petunjuk enrollment dari operator. */
     PAIRING,
 
     /** Sudah dipasangkan, tidak ada sesi. Layar idle. */

@@ -91,6 +91,15 @@ class DeviceTest extends TestCase
         $this->assertSame(0, Device::query()->count());
     }
 
+    public function test_kode_pendaftaran_ditolak_jika_station_yang_dipilih_berbeda(): void
+    {
+        $this->register(['station_code' => 'ST02'])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'ENROLLMENT_CODE_STATION_MISMATCH');
+
+        $this->assertSame(0, Device::query()->count());
+    }
+
     public function test_tv_yang_sama_boleh_mendaftar_ulang(): void
     {
         // Kejadian normal saat APK dipasang ulang: token baru, baris tetap satu.

@@ -13,6 +13,9 @@ class RegisterDeviceRequest extends FormRequest
             // Kode dari Admin. Kesahihannya diperiksa di service supaya error
             // code-nya ENROLLMENT_CODE_INVALID, bukan VALIDATION_FAILED.
             'enrollment_code' => ['required', 'string', 'max:8'],
+            // Opsional untuk client lama; client operator mengirim ini agar
+            // kode station yang dipilih tidak tertukar saat provisioning.
+            'station_code' => ['sometimes', 'string', 'max:32'],
             // android_id TV. Satu baris per perangkat fisik.
             'device_uid' => ['required', 'string', 'max:64'],
             'model' => ['nullable', 'string', 'max:255'],

@@ -231,13 +231,15 @@ class TvSyncService extends ChangeNotifier {
   Future<TvLink> pair({
     required Station station,
     required String baseUrl,
-    required String code,
+    required String enrollmentCode,
+    required String idempotencyKey,
   }) async {
     final link = await _client.pair(
       baseUrl: baseUrl,
-      code: code,
+      enrollmentCode: enrollmentCode,
       stationId: station.id,
       stationCode: station.code,
+      idempotencyKey: idempotencyKey,
     );
 
     await _store.save(link);

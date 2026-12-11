@@ -781,3 +781,13 @@ keluar adalah membuat customer kedua.
   dari Admin Web. Sebelumnya jalur web melewatkannya sepenuhnya — bukan
   perubahan kontrak, tapi laporan audit sebelum tanggal ini tidak lengkap
   untuk customer yang dibuat dari web.
+
+---
+
+## v1 · DRAFT 21 — 2026-11-25
+
+**CHANGED — API** · Kotlin TV Agent · Flutter Operator
+- `POST /devices/register` menerima `station_code` opsional sebagai
+  pemeriksaan silang station yang dipilih operator. Station tetap ditentukan
+  oleh `enrollment_code`; ketidakcocokan ditolak dengan
+  `422 ENROLLMENT_CODE_STATION_MISMATCH`.

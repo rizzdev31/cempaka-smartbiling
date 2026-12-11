@@ -15,8 +15,8 @@ Format entry: tanggal → apa yang dikerjakan → hasil → known issue → next
 | **Milestone terdekat** | **SESI TV sedang berjalan.** APK sudah terpasang di TV (`192.168.0.100`); tertahan di jaringan — laptop/tablet harus pindah ke SSID yang sama |
 | **Repo** | monorepo private, `github.com/rizzdev31/cempaka-smartbiling` (DEC-010) |
 | **Kontrak** | `docs/contracts/` DRAFT 1 selesai (DEC-011) |
-| **operator-app** | Semua screen PRD §18 kecuali Login & Booking; kontrol TV terpasang & status TV disatukan; **tema terang** (DEC-016); merek **Amor Gaming Space** (DEC-017); klien API + penemuan server otomatis (DEC-041) sudah ada tapi **aplikasi masih memakai data palsu**; **225 test lulus** |
-| **tv-agent** | kiosk + timer + kontrol HTTP lokal + penemuan server otomatis (DEC-041); **47 test lulus**; APK debug 4,2 MB **sudah terpasang di TV**; sambungan operator↔TV **belum terbukti**, dan agent **belum bicara ke Laravel** |
+| **operator-app** | Menggunakan `ApiBillingRepository`; status TV kini menggabungkan koneksi lokal dan status heartbeat Laravel di layar Status TV. Login, penemuan server, dan kontrol lokal TV tersedia; Reverb masih belum ada |
+| **tv-agent** | kiosk + timer + kontrol HTTP lokal; enrollment Laravel, token persisten, state recovery, dan heartbeat 30 detik dibuat 25 Nov. Emulator sudah terdaftar di ST01; service otomatis berjalan setelah ADB reboot dan heartbeat kembali tercatat tanpa pairing ulang setelah route Wi-Fi pulih. AVD sempat boot tanpa default route; Reverb dan uji TV fisik belum |
 | **backend** | **TAHAP 0 SELESAI.** Laravel 13.35.0 + Sanctum; 18 entity; auth + RBAC 3 role; mesin state + billing engine; F&B, swap, checkout, shift, customer/membership; Reverb 8 event + debounce; scheduler; **endpoint `/devices/*` (10 Okt) — Tahap 2 terbuka**. **520 test LULUS** (1.627 assertion), **golden path 38/38 lewat HTTP tanpa menyentuh database**, dan realtime terbukti sampai ke client. 32 endpoint, 9 event realtime. Berikutnya: keputusan OD-002 sebelum dipakai untuk uang nyata. **Sudah jalan di mesin Rifqi (11 Okt)** — PHP 8.4 berdampingan, 25 tabel, seeder terisi, login terbukti |
 | **Admin Web** | **BARU 11 Okt (DEC-042, DEC-043).** Login (guard session, Owner & Admin saja) + dashboard di `/admin`. Design system dari referensi user, aksen teal Amor, Plus Jakarta Sans, Tailwind v4. **8 halaman** (dashboard, sesi, station, F&B, harga, customer, shift, audit), semuanya data nyata dan **penuh layar** dari 375px sampai 2560px (diukur, 40 kombinasi). Sudah bisa **mengubah** harga, paket, stok, status F&B, dan tutup shift (DEC-044), serta **menyegarkan diri otomatis**. Spec: `docs/UI-UX-SPEC-WEB.md` |
 
@@ -4955,3 +4955,100 @@ pembayaran tidak memicu apa pun dan TV tertinggal di layar menunggu.
 **Known issues** — tidak ada yang baru.
 
 **Next step** — tidak ada yang tertahan.
+
+---
+
+### 2026-11-25 — TV Agent berjalan di emulator lewat localhost
+
+APK debug berhasil dipasang dan dijalankan pada AVD `Pixel_Tablet` (Android
+15). `adb forward tcp:8787 tcp:8787` membuat endpoint kontrol emulator
+tersedia dari host melalui `http://127.0.0.1:8787`; `GET /health` menjawab
+identitas `cempaka-tv-agent`, dan `AgentService` terverifikasi berjalan
+sebagai foreground service.
+
+**Files changed** — dokumentasi ini saja; tidak ada perubahan aplikasi.
+
+**DB changes** — tidak ada. **API/Events** — tidak berubah.
+
+**Tests** — `:app:assembleDebug` berhasil; pemeriksaan manual
+`http://127.0.0.1:8787/health` berhasil.
+
+**Known issues** — AVD yang tersedia adalah Pixel Tablet, bukan Android TV.
+Agent masih memakai kontrol HTTP lokal dan belum berkomunikasi dengan Laravel.
+
+**Next step** — implementasikan registrasi device, heartbeat, dan state
+recovery Laravel sesuai urutan di `SYNC.md`.
+
+### 2026-11-25 — Enrollment TV Agent ke Laravel
+
+**Dikerjakan**
+- Operator memasukkan enrollment code station dari Laravel Admin; TV memanggil
+  `POST /devices/register` dengan `device_uid` stabil dan `Idempotency-Key`.
+- Laravel memeriksa bahwa enrollment code cocok dengan station yang dipilih.
+  TV menyimpan token server, membaca `GET /devices/me/state`, lalu mengirim
+  heartbeat tiap 30 detik dengan state lokal untuk rekonsiliasi.
+- Status TV Operator sekarang juga menampilkan status dan heartbeat dari
+  Laravel, terpisah dari status koneksi lokal.
+- APK baru dibangun dan dipasang di AVD. `GET /health` teruji sebelum dan
+  sesudah proses aplikasi dimulai ulang; `device_uid` tetap sama.
+
+**Files changed** — request/service/test dan kontrak enrollment Laravel;
+`BackendDeviceClient`, `AgentService`, pairing/state storage dan layar kiosk
+TV; pairing/status Operator; README dan catatan ini.
+
+**DB changes** — tidak ada migration. Emulator belum didaftarkan ke database
+kerja karena pendaftaran mengikat device ke station yang dipilih.
+
+**API/Events** — `POST /devices/register` menerima pemeriksaan silang
+`station_code` opsional dan dapat membalas
+`ENROLLMENT_CODE_STATION_MISMATCH`. TV kini memakai register, state, dan
+heartbeat yang sudah tersedia; tidak ada event baru.
+
+**Tests** — backend `DeviceTest` 22/22; Flutter target 38/38 dan
+`flutter analyze` bersih; TV Agent unit tests dan `assembleDebug` lulus
+(50 unit tests).
+
+**Manual test** — APK terpasang dan berjalan di AVD Pixel Tablet;
+`http://127.0.0.1:8787/health` menjawab, `device_uid` stabil setelah restart.
+Laravel `/api/v1/health` juga menjawab. Enrollment dan heartbeat live belum
+dijalankan karena kode enrollment akan mengikat emulator ke station database.
+
+**Known issues** — Reverb belum digunakan; pemulihan token jika data operator
+hilang membutuhkan reset pemetaan device oleh Admin; pairing fisik di Android
+TV belum diuji. AVD ini Pixel Tablet, bukan Android TV.
+
+**Next step** — pilih station dan gunakan enrollment code dari Laravel Admin
+untuk mendaftarkan TV, lalu verifikasi ONLINE di layar Status TV setelah boot.
+
+### 2026-11-25 — Verifikasi heartbeat TV setelah reboot
+
+**Dikerjakan**
+- Emulator terdaftar di ST01 dengan `device_uid` yang sama. Setelah `adb reboot`,
+  `BootReceiver` otomatis memulai `AgentService`; token dan URL Laravel tetap
+  tersimpan, jadi tidak perlu pairing ulang.
+- Heartbeat pertama gagal karena AVD melaporkan Wi-Fi tersambung tetapi belum
+  memasang default route ke gateway `10.0.2.2`. Setelah Wi-Fi emulator
+  disambungkan ulang, koneksi ke Laravel berhasil dan service mengirim heartbeat
+  pada siklus retry berikutnya.
+- Laravel mencatat `last_seen_at=2026-11-25 09:04:29`; device kembali terdeteksi
+  tanpa membuka ulang aplikasi atau mendaftarkan ulang device.
+
+**Files changed** — `SYNC.md` dan catatan ini.
+
+**DB changes** — tidak ada migration.
+
+**API/Events** — tidak berubah; heartbeat tetap memakai `POST /devices/heartbeat`.
+
+**Tests** — tidak ada test kode baru; verifikasi manual pascareboot berhasil
+setelah route jaringan AVD pulih.
+
+**Manual test** — `adb reboot`; pastikan log `AgentBoot`/`AgentService`
+menunjukkan service berjalan; periksa `last_seen_at` Laravel setelah jaringan
+emulator tersedia. Pada AVD ini route harus dipulihkan dengan menyambungkan
+ulang Wi-Fi.
+
+**Known issues** — AVD Pixel Tablet Android 15 tidak memasang default route
+secara otomatis pada reboot yang diuji; TV fisik belum diuji. Reverb belum
+digunakan.
+
+**Next step** — ulangi uji boot dan heartbeat pada TV fisik dengan Wi-Fi lokasi.

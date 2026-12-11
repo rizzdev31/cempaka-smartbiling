@@ -20,11 +20,15 @@ class AgentApp : Application() {
     lateinit var applier: CommandApplier
         private set
 
+    lateinit var backendDevices: BackendDeviceClient
+        private set
+
     override fun onCreate() {
         super.onCreate()
         store = StateStore(this)
         pairing = Pairing(store)
         applier = CommandApplier(store)
+        backendDevices = BackendDeviceClient(store)
     }
 
     companion object {

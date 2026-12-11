@@ -39,7 +39,7 @@ Claude = **coding assistant**, bukan pengambil keputusan produk.
 ```
 TAHAP 0  Laravel API Core (lokal)      ← SELESAI (32 endpoint, 9 event, 283 test)
 TAHAP 1  Flutter Operator (tablet)     ← SEDANG DIKERJAKAN
-TAHAP 2  Kotlin Android TV Agent       ← sebagian: kiosk jalan, belum bicara ke Laravel
+TAHAP 2  Kotlin Android TV Agent       ← enrollment + heartbeat Laravel dibuat; Reverb belum
 TAHAP 3  Server lokasi ke produksi + pusat satu arah (DEC-051)
          + Customer Portal + gateway   ← Admin Web sudah ada (DEC-042…050)
 ```
@@ -53,9 +53,8 @@ Jangan menjadikannya rujukan perilaku: aturan yang ditirunya sudah dicabut
 DEC-033/034 (lihat §4).
 
 **Yang menahan Tahap 1 sekarang** — urutannya di `SYNC.md`: klien Reverb
-belum ada, jadi belum ada realtime; `ServerConnector().connect()` belum
-dipanggil otomatis saat `main()`; dan bentuk `session` serta `device`
-bersarang belum pernah dicocokkan ke server karena belum ada sesi berjalan.
+belum ada, jadi belum ada realtime; bentuk `session` bersarang masih perlu
+dicocokkan dengan server saat golden path berjalan.
 
 **Penting:** "Laravel tahap 3" = **Admin/Superadmin Web UI + reporting + finance**, BUKAN API.
 Laravel API Core wajib ada di Tahap 0/1, karena PRD melarang Flutter menyimpan business rule.

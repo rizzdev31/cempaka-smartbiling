@@ -33,69 +33,70 @@ class RecordingAgent {
   Map<String, dynamic>? nextErrorBody;
 
   http.Client get client => MockClient.streaming((request, bodyStream) async {
-        final body = await bodyStream.bytesToString();
-        requests.add(
-          http.Request(request.method, request.url)
-            ..headers.addAll(request.headers)
-            ..body = body,
-        );
+    final body = await bodyStream.bytesToString();
+    requests.add(
+      http.Request(request.method, request.url)
+        ..headers.addAll(request.headers)
+        ..body = body,
+    );
 
-        final status = nextStatus;
-        if (status != null && status >= 400) {
-          // Default-nya error generik, bukan token-invalid: agen sebenarnya
-          // membalas INTERNAL untuk kegagalan tak terduga, dan default yang
-          // spesifik akan membuat test lain lulus/gagal karena alasan salah.
-          final payload = nextErrorBody ??
-              {
-                'error': {
-                  'code': 'INTERNAL',
-                  'message': 'Kesalahan internal agen.',
-                }
-              };
-          nextStatus = null;
-          nextErrorBody = null;
-          return http.StreamedResponse(
-            Stream.value(utf8.encode(jsonEncode(payload))),
-            status,
-            headers: {'content-type': 'application/json'},
-          );
-        }
+    final status = nextStatus;
+    if (status != null && status >= 400) {
+      // Default-nya error generik, bukan token-invalid: agen sebenarnya
+      // membalas INTERNAL untuk kegagalan tak terduga, dan default yang
+      // spesifik akan membuat test lain lulus/gagal karena alasan salah.
+      final payload =
+          nextErrorBody ??
+          {
+            'error': {
+              'code': 'INTERNAL',
+              'message': 'Kesalahan internal agen.',
+            },
+          };
+      nextStatus = null;
+      nextErrorBody = null;
+      return http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode(payload))),
+        status,
+        headers: {'content-type': 'application/json'},
+      );
+    }
 
-        nextStatus = null;
-        return http.StreamedResponse(
-          Stream.value(utf8.encode(jsonEncode(_responseFor(request.url.path)))),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      });
+    nextStatus = null;
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(_responseFor(request.url.path)))),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
 
   Map<String, dynamic> _responseFor(String path) => switch (path) {
-        '/health' => {
-            'agent': 'cempaka-tv-agent',
-            'device_uid': 'tv-abc123',
-            'paired': true,
-            'station_code': 'ST01',
-            'requires_pairing': false,
-            'pairing_locked': false,
-            'device': {
-              'manufacturer': 'Xiaomi',
-              'model': 'TV A2 43',
-              'android_release': '11',
-              'sdk_int': 30,
-              'is_television': true,
-              'is_device_owner': false,
-              'kiosk_tier': 'SOFT',
-              'app_version': '0.1.0',
-            },
-            'time': {'synced': true, 'offset_millis': 0},
-          },
-        '/pair' => {
-            'device_token': 'tok-${'a' * 44}',
-            'device_uid': 'tv-abc123',
-            'station_code': 'ST01',
-          },
-        _ => {'mode': 'TIMER', 'station_code': 'ST01'},
-      };
+    '/health' => {
+      'agent': 'cempaka-tv-agent',
+      'device_uid': 'tv-abc123',
+      'paired': true,
+      'station_code': 'ST01',
+      'requires_pairing': false,
+      'pairing_locked': false,
+      'device': {
+        'manufacturer': 'Xiaomi',
+        'model': 'TV A2 43',
+        'android_release': '11',
+        'sdk_int': 30,
+        'is_television': true,
+        'is_device_owner': false,
+        'kiosk_tier': 'SOFT',
+        'app_version': '0.1.0',
+      },
+      'time': {'synced': true, 'offset_millis': 0},
+    },
+    '/pair' => {
+      'device_token': 'tok-${'a' * 44}',
+      'device_uid': 'tv-abc123',
+      'station_code': 'ST01',
+    },
+    _ => {'mode': 'TIMER', 'station_code': 'ST01'},
+  };
 
   List<http.Request> ofPath(String path) =>
       requests.where((r) => r.url.path == path).toList();
@@ -235,7 +236,8 @@ void main() {
       ]);
 
       final body =
-          jsonDecode(agent.ofPath('/session').first.body) as Map<String, dynamic>;
+          jsonDecode(agent.ofPath('/session').first.body)
+              as Map<String, dynamic>;
       expect(body['pending_payment'], true);
     });
 
@@ -262,7 +264,8 @@ void main() {
       expect(
         agent.requests,
         isEmpty,
-        reason: 'dashboard menyegarkan tiap kali operator kembali ke monitor; '
+        reason:
+            'dashboard menyegarkan tiap kali operator kembali ke monitor; '
             'mengirim ulang setiap kali berarti belasan permintaan per menit '
             'tanpa ada yang berubah di layar TV',
       );
@@ -273,18 +276,25 @@ void main() {
       final now = DateTime.now().toUtc();
 
       await sync.syncAll([
-        station(status: SessionStatus.active, endAt: now.add(const Duration(minutes: 10))),
+        station(
+          status: SessionStatus.active,
+          endAt: now.add(const Duration(minutes: 10)),
+        ),
       ]);
       agent.clear();
 
       await sync.syncAll([
-        station(status: SessionStatus.active, endAt: now.add(const Duration(minutes: 40))),
+        station(
+          status: SessionStatus.active,
+          endAt: now.add(const Duration(minutes: 40)),
+        ),
       ]);
 
       expect(
         agent.ofPath('/session').length,
         1,
-        reason: 'extend tidak mengubah session_id, hanya end_at — kalau end_at '
+        reason:
+            'extend tidak mengubah session_id, hanya end_at — kalau end_at '
             'tidak masuk sidik, tambah durasi tidak akan pernah sampai ke TV',
       );
     });
@@ -307,17 +317,22 @@ void main() {
       expect(
         agent.requests,
         isEmpty,
-        reason: 'kalau tagihan masuk sidik, setiap teh manis memicu satu '
+        reason:
+            'kalau tagihan masuk sidik, setiap teh manis memicu satu '
             'permintaan ke TV tanpa ada yang berubah di layarnya',
       );
     });
 
     test('sesi baru di station yang sama terkirim', () async {
       await linkSt01();
-      await sync.syncAll([station(status: SessionStatus.active, sessionId: 'ses-1')]);
+      await sync.syncAll([
+        station(status: SessionStatus.active, sessionId: 'ses-1'),
+      ]);
       agent.clear();
 
-      await sync.syncAll([station(status: SessionStatus.active, sessionId: 'ses-2')]);
+      await sync.syncAll([
+        station(status: SessionStatus.active, sessionId: 'ses-2'),
+      ]);
 
       expect(agent.ofPath('/session').length, 1);
     });
@@ -365,7 +380,7 @@ void main() {
         'error': {
           'code': ApiErrorCode.deviceTokenInvalid,
           'message': 'Token device tidak sah atau sudah dicabut.',
-        }
+        },
       };
 
       await sync.syncAll([station(status: SessionStatus.active)]);
@@ -373,7 +388,8 @@ void main() {
       expect(
         sync.statusFor('sta-1').health,
         TvLinkHealth.rejected,
-        reason: 'penanganannya berbeda: ini perlu pairing ulang, '
+        reason:
+            'penanganannya berbeda: ini perlu pairing ulang, '
             'bukan menunggu jaringan membaik',
       );
     });
@@ -400,11 +416,24 @@ void main() {
     test('pair menyimpan link lalu langsung mengirim keadaan', () async {
       final s = station(status: SessionStatus.active);
 
-      await sync.pair(station: s, baseUrl: '192.168.0.77', code: '123456');
+      await sync.pair(
+        station: s,
+        baseUrl: '192.168.0.77',
+        enrollmentCode: 'ABC234',
+        idempotencyKey: '9aebf4d0-6554-4f16-8a50-7fd86fb451c1',
+      );
 
       expect(store.forStation('sta-1'), isNotNull);
       expect(store.forStation('sta-1')!.stationCode, 'ST01');
       expect(agent.ofPath('/pair').length, 1);
+      final pairingBody =
+          jsonDecode(agent.ofPath('/pair').single.body) as Map<String, dynamic>;
+      expect(pairingBody['enrollment_code'], 'ABC234');
+      expect(pairingBody['station_code'], 'ST01');
+      expect(
+        pairingBody['idempotency_key'],
+        '9aebf4d0-6554-4f16-8a50-7fd86fb451c1',
+      );
 
       // Pengiriman langsung penting: tanpanya TV menampilkan layar idle walau
       // station-nya sedang ada sesi, dan operator menyimpulkan pairing gagal.
@@ -415,12 +444,14 @@ void main() {
       await sync.pair(
         station: station(id: 'sta-1', code: 'ST01'),
         baseUrl: '192.168.0.77',
-        code: '111111',
+        enrollmentCode: 'ABC234',
+        idempotencyKey: 'eaa7f156-f83a-48b0-847f-1f91a5297f11',
       );
       await sync.pair(
         station: station(id: 'sta-2', code: 'ST02'),
         baseUrl: '192.168.0.77',
-        code: '222222',
+        enrollmentCode: 'DEF567',
+        idempotencyKey: '785f06d0-7738-4af3-97ba-4051177300fd',
       );
 
       // Kalau keduanya bertahan, dua station mengirim perintah ke TV yang sama
@@ -453,10 +484,7 @@ void main() {
 
       await sync.syncAll([station(status: SessionStatus.active)]);
       expect(agent.ofPath('/session').length, 1);
-      expect(
-        agent.ofPath('/session').first.url.host,
-        '192.168.0.99',
-      );
+      expect(agent.ofPath('/session').first.url.host, '192.168.0.99');
     });
   });
 

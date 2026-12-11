@@ -59,7 +59,6 @@ class KioskActivity : AppCompatActivity() {
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var customerLabel: TextView
-    private lateinit var pairingCode: TextView
     private lateinit var pairingAddress: TextView
     private lateinit var diagnostics: TextView
     private lateinit var linkDot: View
@@ -136,7 +135,6 @@ class KioskActivity : AppCompatActivity() {
         statusDot = findViewById(R.id.statusDot)
         statusText = findViewById(R.id.statusText)
         customerLabel = findViewById(R.id.customerLabel)
-        pairingCode = findViewById(R.id.pairingCode)
         pairingAddress = findViewById(R.id.pairingAddress)
         diagnostics = findViewById(R.id.diagnostics)
         linkDot = findViewById(R.id.linkDot)
@@ -229,7 +227,6 @@ class KioskActivity : AppCompatActivity() {
         if (!state.isPaired) {
             sessionPane.visibility = View.GONE
             pairingPane.visibility = View.VISIBLE
-            pairingCode.text = app.pairing.code
             pairingAddress.text = buildString {
                 append(localIpv4() ?: "IP belum didapat")
                 append(':')

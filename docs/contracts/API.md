@@ -697,9 +697,14 @@ Dipanggil sekali saat provisioning. **Tanpa auth** — TV belum punya token. Yan
 Kodenya tinggal di kolom `stations.enrollment_code` dan menentukan TV ini milik station yang mana. `Idempotency-Key` wajib.
 
 ```json
-{ "enrollment_code": "ABC123", "device_uid": "<android_id>",
+{ "enrollment_code": "ABC123", "station_code": "ST01",
+  "device_uid": "<android_id>",
   "model": "Xiaomi TV A2", "os_version": "Android 11", "app_version": "0.1.0" }
 ```
+`station_code` opsional untuk client lama. Client yang meminta pendaftaran dari
+station operator mengirimkannya sebagai pemeriksaan silang; server tetap
+menentukan station dari `enrollment_code`, lalu menolak jika keduanya berbeda
+dengan `422 ENROLLMENT_CODE_STATION_MISMATCH`.
 → `201` `{ "data": { "device_token": "...", "station": { "code": "ST01" } } }`
 
 Token unik per device dan **dapat dicabut** (PRD §10, §24). Yang disimpan server hanya **hash**-nya; token mentah dikembalikan sekali ini saja. TV yang kehilangan token mendaftar ulang, bukan menanyakan yang lama.
@@ -711,6 +716,7 @@ Aturan pendaftaran ulang:
 | `device_uid` sama | Token baru diterbitkan, token lama **langsung mati**. Ini kejadian normal saat APK dipasang ulang |
 | Station sudah dipegang `device_uid` lain | `409 STATION_HAS_DEVICE`. Tidak diambil alih diam-diam — teknisi yang salah membacakan kode akan mematikan TV yang sedang jalan tanpa ada yang sadar |
 | Kode tidak dikenal | `422 ENROLLMENT_CODE_INVALID` |
+| Kode milik station lain dari pilihan operator | `422 ENROLLMENT_CODE_STATION_MISMATCH` |
 
 ### `POST /devices/heartbeat`
 
@@ -893,6 +899,7 @@ berapa sekarang isi laci", dan client tidak boleh menghitungnya sendiri.
 | `CUSTOMER_ALREADY_MEMBER` | 409 | customer sudah punya membership |
 | `SESSION_HAS_PAYMENT` | 409 | sesi sudah menerima uang, tidak bisa dibatalkan (V1 tanpa refund) |
 | `ENROLLMENT_CODE_INVALID` | 422 | kode pendaftaran TV tidak dikenal |
+| `ENROLLMENT_CODE_STATION_MISMATCH` | 422 | kode pendaftaran bukan milik station yang dipilih |
 | `STATION_HAS_DEVICE` | 409 | station sudah dipegang TV lain |
 | `SESSION_STATUS_INVALID` | 409 | aksi tidak sah pada status ini |
 | `SESSION_NOT_ORDERABLE` | 409 | order F&B ke session tidak aktif (ghost order) |

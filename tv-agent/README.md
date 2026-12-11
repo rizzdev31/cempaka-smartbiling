@@ -56,10 +56,14 @@ TV perlu **Developer options → Network debugging** aktif. Apakah itu tersedia 
 
 ## Cara pakai
 
-1. Buka aplikasi di TV. Karena belum dipasangkan, layar menampilkan **kode 6 digit** dan **alamat IP:port**.
-2. Operator memasukkan kode itu (nanti dari aplikasi operator; sekarang bisa lewat `curl`).
-3. TV menyimpan device token dan pindah ke layar idle.
-4. Operator mengirim perintah sesi; TV menampilkan timer.
+1. Pastikan server Laravel aktif di jaringan lokal dan buka aplikasi TV Agent.
+   Layar menampilkan alamat IP:port agar dapat ditemukan operator.
+2. Ambil kode enrollment station dari Laravel Admin.
+3. Di layar Status TV pada aplikasi Operator, temukan TV dan masukkan kode
+   enrollment. TV mendaftarkan `device_uid` ke Laravel, menyimpan token
+   server, lalu berpindah ke layar idle.
+4. Sesudah restart, token tetap tersimpan. Agent menemukan kembali server,
+   mengambil state station, lalu mengirim heartbeat tiap 30 detik.
 
 ### Coba manual dengan curl
 
@@ -68,7 +72,7 @@ curl -s http://<IP-TV>:8787/health
 ```
 
 ```bash
-curl -s -X POST http://<IP-TV>:8787/pair -H 'Content-Type: application/json' -d '{"code":"123456","station_code":"ST01","sender_time":1760000000000}'
+curl -s -X POST http://<IP-TV>:8787/pair -H 'Content-Type: application/json' -d '{"enrollment_code":"ABC234","station_code":"ST01","idempotency_key":"9aebf4d0-6554-4f16-8a50-7fd86fb451c1","sender_time":1760000000000}'
 ```
 
 ```bash
@@ -84,7 +88,7 @@ curl -s -X POST http://<IP-TV>:8787/session -H 'Content-Type: application/json' 
 | Metode | Path | Auth | Guna |
 |---|---|---|---|
 | GET | `/health` | — | identitas + kemampuan perangkat |
-| POST | `/pair` | kode | tukar kode jadi device token |
+| POST | `/pair` | kode enrollment station | daftar ke Laravel dan tukar token |
 | GET | `/state` | token | state yang sedang ditampilkan |
 | POST | `/session` | token | mulai / perbarui sesi |
 | DELETE | `/session` | token | akhiri sesi |

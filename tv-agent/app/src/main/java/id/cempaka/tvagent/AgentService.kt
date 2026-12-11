@@ -9,10 +9,14 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +40,7 @@ import kotlinx.coroutines.launch
 class AgentService : LifecycleService() {
 
     private var commandSource: CommandSource? = null
+    private var backendSyncJob: Job? = null
 
     /** Tahap terakhir yang terlihat, untuk mengenali sesi yang baru berakhir. */
     private var lastPhase: StartupPhase = StartupPhase.NONE
@@ -118,6 +123,7 @@ class AgentService : LifecycleService() {
 
         startForegroundCompat()
         ensureCommandSource()
+        startBackendSync()
 
         // START_STICKY: kalau sistem tetap membunuh proses, Android
         // menjalankannya kembali. State sesi sudah ada di disk, jadi timer
@@ -131,6 +137,8 @@ class AgentService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        backendSyncJob?.cancel()
+        backendSyncJob = null
         commandSource?.stop()
         commandSource = null
         super.onDestroy()
@@ -161,6 +169,66 @@ class AgentService : LifecycleService() {
             // Port sudah dipakai, atau izin jaringan ditolak. Jangan crash —
             // layar kiosk tetap berguna menampilkan timer yang tersimpan.
             Log.e(TAG, "Gagal menjalankan sumber perintah", e)
+        }
+    }
+
+    private fun startBackendSync() {
+        backendSyncJob?.cancel()
+        backendSyncJob = lifecycleScope.launch {
+            while (isActive) {
+                val app = AgentApp.of(this@AgentService)
+                val token = app.store.deviceToken
+                if (token != null) {
+                    try {
+                        synchronizeWithBackend(app, token)
+                    } catch (e: DeviceApiException) {
+                        Log.e(TAG, "Sinkronisasi backend gagal: ${e.code}", e)
+                    }
+                }
+                delay(HEARTBEAT_INTERVAL_MILLIS)
+            }
+        }
+    }
+
+    private suspend fun synchronizeWithBackend(app: AgentApp, token: String) {
+        val remote = app.backendDevices.state(token)
+        applyServerState(app, remote)
+
+        val caps = DeviceCapabilities.read(this)
+        val heartbeat = app.backendDevices.heartbeat(
+            token = token,
+            state = app.store.state.value,
+            appVersion = caps.appVersion,
+            uptimeSeconds = SystemClock.elapsedRealtime() / 1_000,
+        )
+        if (!heartbeat.stateMatch) applyServerState(app, heartbeat.state)
+    }
+
+    private fun applyServerState(app: AgentApp, remote: DeviceServerState) {
+        val session = remote.session
+        if (session == null) {
+            app.applier.apply(AgentCommand.EndSession(TimeSync.now()))
+            return
+        }
+
+        val applied = app.applier.apply(
+            AgentCommand.ApplySession(
+                sessionId = session.id,
+                stationCode = remote.stationCode,
+                customerLabel = session.customerLabel,
+                startedAtMillis = session.startedAtMillis,
+                endAtMillis = session.endAtMillis,
+                pendingPayment = session.status == "PENDING_PAYMENT",
+                senderTimeMillis = TimeSync.now(),
+            )
+        )
+        if (!applied) {
+            Log.e(TAG, "State dari backend ditolak untuk station ${remote.stationCode}")
+            return
+        }
+
+        if (remote.displayMode == "LOCKED") {
+            app.store.update(app.store.state.value.copy(mode = DisplayMode.LOCKED))
         }
     }
 
@@ -256,6 +324,7 @@ class AgentService : LifecycleService() {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_RECLAIM_ID = "agent_reclaim"
         private const val NOTIFICATION_RECLAIM_ID = 1002
+        private const val HEARTBEAT_INTERVAL_MILLIS = 30_000L
 
         fun start(context: Context) {
             val intent = Intent(context, AgentService::class.java)

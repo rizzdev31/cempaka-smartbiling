@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/brand.dart';
 import '../../core/theme/app_theme.dart';
@@ -31,8 +32,9 @@ Future<bool> showTvPairSheet(
     backgroundColor: AppColors.surfaceLow,
     barrierColor: AppColors.scrim,
     shape: const RoundedRectangleBorder(
-      borderRadius:
-          BorderRadius.vertical(top: Radius.circular(AppRadius.modal)),
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppRadius.modal),
+      ),
     ),
     builder: (_) => _TvPairSheet(station: station),
   );
@@ -51,6 +53,7 @@ class _TvPairSheet extends StatefulWidget {
 class _TvPairSheetState extends State<_TvPairSheet> {
   final _address = TextEditingController();
   final _code = TextEditingController();
+  final _idempotencyKey = const Uuid().v4();
 
   TvScanResult? _scan;
   bool _scanning = false;
@@ -108,7 +111,9 @@ class _TvPairSheetState extends State<_TvPairSheet> {
   Future<void> _probeManual() async {
     final raw = _address.text.trim();
     if (raw.isEmpty) {
-      setState(() => _addressError = 'Masukkan alamat yang tampil di layar TV.');
+      setState(
+        () => _addressError = 'Masukkan alamat yang tampil di layar TV.',
+      );
       return;
     }
     setState(() => _addressError = null);
@@ -117,8 +122,10 @@ class _TvPairSheetState extends State<_TvPairSheet> {
     if (!mounted) return;
 
     if (info == null) {
-      setState(() => _addressError =
-          'Tidak ada agen TV di alamat itu. Periksa TV dan jaringannya.');
+      setState(
+        () => _addressError =
+            'Tidak ada agen TV di alamat itu. Periksa TV dan jaringannya.',
+      );
       return;
     }
     setState(() => _selected = info);
@@ -129,24 +136,22 @@ class _TvPairSheetState extends State<_TvPairSheet> {
     if (target == null) return;
 
     final code = _code.text.trim();
-    if (code.length < 6) {
-      setState(() => _codeError = 'Kode 6 digit dari layar TV.');
+    if (code.length != 6) {
+      setState(() => _codeError = 'Kode 6 karakter dari Laravel Admin.');
       return;
     }
     setState(() => _codeError = null);
 
     try {
       await context.read<TvSyncService>().pair(
-            station: widget.station,
-            baseUrl: target.baseUrl,
-            code: code,
-          );
+        station: widget.station,
+        baseUrl: target.baseUrl,
+        enrollmentCode: code.toUpperCase(),
+        idempotencyKey: _idempotencyKey,
+      );
       if (!mounted) return;
       Navigator.of(context).pop(true);
-      showSuccess(
-        context,
-        'TV terpasang di ${widget.station.code}.',
-      );
+      showSuccess(context, 'TV terpasang di ${widget.station.code}.');
     } catch (e) {
       if (mounted) showApiError(context, e);
     }
@@ -187,10 +192,12 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'Buka aplikasi ${Brand.tvAppName} di televisi. Layarnya '
-                  'menampilkan kode 6 digit dan alamat jaringan.',
-                  style: AppTypography.bodySm
-                      .copyWith(color: AppColors.onSurfaceVariant),
+                  'Buka aplikasi ${Brand.tvAppName} di televisi untuk melihat '
+                  'alamat jaringan. Gunakan kode pendaftaran station dari '
+                  'Laravel Admin.',
+                  style: AppTypography.bodySm.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                  ),
                 ),
 
                 const SizedBox(height: AppSpacing.lg),
@@ -204,7 +211,8 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                   _notice(
                     icon: Icons.info_outline,
                     color: AppColors.onSurfaceVariant,
-                    text: 'Pemindaian jaringan tidak tersedia di browser. '
+                    text:
+                        'Pemindaian jaringan tidak tersedia di browser. '
                         'Masukkan alamat yang tampil di layar TV.',
                   ),
 
@@ -243,21 +251,8 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                   ],
                 ),
 
-                /*
-                 * TV yang sudah terpasang tapi tokennya tidak ada di sini.
-                 *
-                 * Kode pairing SEKALI PAKAI: begitu dipakai, agen membuat
-                 * kode baru dan layar TV berhenti menampilkannya. Kalau
-                 * pemasangan sempat berhasil di sisi TV tapi gagal tersimpan
-                 * di sisi operator — koneksi putus di tengah, sheet tertutup,
-                 * atau operator mencoba kode yang sama dua kali — hasilnya
-                 * buntu: TV mengaku terpasang, operator tidak punya tokennya,
-                 * dan tidak ada kode yang bisa dibaca di layar TV.
-                 *
-                 * Sebelum ini, satu-satunya petunjuk adalah "Kode pairing
-                 * salah" yang menyesatkan. Sekarang keadaannya disebut apa
-                 * adanya, lengkap dengan jalan keluarnya.
-                 */
+                // Kode enrollment tidak membuka token lama. Hanya operator
+                // yang pertama kali mendaftarkan TV menyimpan token kontrol.
                 if (_selected != null && !_selected!.requiresPairing) ...[
                   const SizedBox(height: AppSpacing.lg),
                   Container(
@@ -279,12 +274,14 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
-                          'Tapi tablet ini tidak menyimpan tokennya, dan '
-                          'layar TV tidak lagi menampilkan kode. Lepas dulu '
-                          'dari tablet yang memasangnya — atau hapus data '
-                          'aplikasi di TV supaya kodenya muncul lagi.',
-                          style: AppTypography.bodySm
-                              .copyWith(color: AppColors.onErrorContainer),
+                          'TV ini sudah terdaftar di Laravel. Token kontrol '
+                          'hanya dikirim saat pendaftaran pertama dan tidak '
+                          'bisa dipulihkan dari kode enrollment. Gunakan '
+                          'tablet yang memasangnya; jika token hilang, minta '
+                          'Admin mengatur ulang pemetaan device.',
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.onErrorContainer,
+                          ),
                         ),
                       ],
                     ),
@@ -299,15 +296,18 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                   const SizedBox(height: AppSpacing.md),
                   TextField(
                     controller: _code,
-                    keyboardType: TextInputType.number,
+                    keyboardType: TextInputType.text,
+                    textCapitalization: TextCapitalization.characters,
                     inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
+                      FilteringTextInputFormatter.allow(RegExp('[a-zA-Z0-9]')),
                       LengthLimitingTextInputFormatter(6),
                     ],
-                    style: AppTypography.moneyLg
-                        .copyWith(color: AppColors.onSurface, letterSpacing: 6),
+                    style: AppTypography.moneyLg.copyWith(
+                      color: AppColors.onSurface,
+                      letterSpacing: 6,
+                    ),
                     decoration: InputDecoration(
-                      labelText: 'Kode dari layar TV',
+                      labelText: 'Kode pendaftaran dari Laravel Admin',
                       errorText: _codeError,
                       counterText: '',
                     ),
@@ -331,9 +331,9 @@ class _TvPairSheetState extends State<_TvPairSheet> {
   // ── Potongan ──────────────────────────────────────────────────────
 
   Widget _sectionLabel(String text) => Text(
-        text,
-        style: AppTypography.labelSm.copyWith(color: AppColors.outline),
-      );
+    text,
+    style: AppTypography.labelSm.copyWith(color: AppColors.outline),
+  );
 
   Widget _scanRow() {
     final progress = _scanTotal == 0 ? null : _scanDone / _scanTotal;
@@ -348,8 +348,9 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                     Text(
                       'Memindai ${_scan?.subnet ?? 'jaringan'}… '
                       '$_scanDone/$_scanTotal',
-                      style: AppTypography.bodySm
-                          .copyWith(color: AppColors.onSurfaceVariant),
+                      style: AppTypography.bodySm.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.sm - 2),
                     ClipRRect(
@@ -365,11 +366,12 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                   _scan == null
                       ? 'Belum dipindai'
                       : _scan!.isEmpty
-                          ? 'Tidak ada TV ditemukan di ${_scan!.subnet}.x'
-                          : '${_scan!.agents.length} TV ditemukan '
-                              'di ${_scan!.subnet}.x',
-                  style: AppTypography.bodySm
-                      .copyWith(color: AppColors.onSurfaceVariant),
+                      ? 'Tidak ada TV ditemukan di ${_scan!.subnet}.x'
+                      : '${_scan!.agents.length} TV ditemukan '
+                            'di ${_scan!.subnet}.x',
+                  style: AppTypography.bodySm.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                  ),
                 ),
         ),
         const SizedBox(width: AppSpacing.sm),
@@ -403,7 +405,8 @@ class _TvPairSheetState extends State<_TvPairSheet> {
     // TV yang sudah dipasangkan ke station LAIN ditandai jelas: memasangkannya
     // ke sini akan melepasnya dari station itu, dan operator harus tahu
     // sebelum menekan.
-    final takenByOther = info.paired &&
+    final takenByOther =
+        info.paired &&
         info.stationCode != null &&
         info.stationCode != widget.station.code;
 
@@ -427,7 +430,9 @@ class _TvPairSheetState extends State<_TvPairSheet> {
               Icon(
                 info.isTelevision ? Icons.tv : Icons.devices_other,
                 size: 20,
-                color: selected ? AppColors.primary : AppColors.onSurfaceVariant,
+                color: selected
+                    ? AppColors.primary
+                    : AppColors.onSurfaceVariant,
               ),
               const SizedBox(width: AppSpacing.sm + 2),
               Expanded(
@@ -438,8 +443,9 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                     const SizedBox(height: 1),
                     Text(
                       '${info.address} · ${info.osLabel}',
-                      style: AppTypography.labelSm
-                          .copyWith(color: AppColors.outline),
+                      style: AppTypography.labelSm.copyWith(
+                        color: AppColors.outline,
+                      ),
                     ),
                   ],
                 ),
@@ -458,7 +464,8 @@ class _TvPairSheetState extends State<_TvPairSheet> {
   }
 
   Widget _selectedCard(TvAgentInfo info) {
-    final takenByOther = info.paired &&
+    final takenByOther =
+        info.paired &&
         info.stationCode != null &&
         info.stationCode != widget.station.code;
 
@@ -481,8 +488,9 @@ class _TvPairSheetState extends State<_TvPairSheet> {
                     Text(
                       '${info.address} · ${info.osLabel} · '
                       '${info.kioskTier.label}',
-                      style: AppTypography.labelSm
-                          .copyWith(color: AppColors.outline),
+                      style: AppTypography.labelSm.copyWith(
+                        color: AppColors.outline,
+                      ),
                     ),
                   ],
                 ),
@@ -496,7 +504,8 @@ class _TvPairSheetState extends State<_TvPairSheet> {
           _notice(
             icon: Icons.lock_outline,
             color: AppColors.error,
-            text: 'TV mengunci pairing karena terlalu banyak kode salah. '
+            text:
+                'TV mengunci pairing karena terlalu banyak kode salah. '
                 'Mulai ulang aplikasi di TV.',
           ),
         ],
@@ -506,7 +515,8 @@ class _TvPairSheetState extends State<_TvPairSheet> {
           _notice(
             icon: Icons.swap_horiz,
             color: AppColors.statusWarning,
-            text: 'TV ini sedang terpasang di ${info.stationCode}. '
+            text:
+                'TV ini sedang terpasang di ${info.stationCode}. '
                 'Memasangkannya ke ${widget.station.code} akan melepasnya '
                 'dari sana.',
           ),
@@ -517,7 +527,8 @@ class _TvPairSheetState extends State<_TvPairSheet> {
           _notice(
             icon: Icons.info_outline,
             color: AppColors.onSurfaceVariant,
-            text: 'Kiosk lunak: customer masih bisa keluar dari aplikasi '
+            text:
+                'Kiosk lunak: customer masih bisa keluar dari aplikasi '
                 'lewat tombol HOME. Kiosk terkunci butuh Device Owner.',
           ),
         ],
@@ -526,41 +537,33 @@ class _TvPairSheetState extends State<_TvPairSheet> {
   }
 
   Widget _tag(String text, Color color) => Container(
-        padding:
-            const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-        ),
-        child: Text(
-          text,
-          style: AppTypography.labelSm.copyWith(color: color),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+    ),
+    child: Text(text, style: AppTypography.labelSm.copyWith(color: color)),
+  );
 
   Widget _notice({
     required IconData icon,
     required Color color,
     required String text,
-  }) =>
-      Container(
-        padding: const EdgeInsets.all(AppSpacing.sm + 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: color.withValues(alpha: 0.28)),
+  }) => Container(
+    padding: const EdgeInsets.all(AppSpacing.sm + 2),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.10),
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      border: Border.all(color: color.withValues(alpha: 0.28)),
+    ),
+    child: Row(
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(text, style: AppTypography.bodySm.copyWith(color: color)),
         ),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                text,
-                style: AppTypography.bodySm.copyWith(color: color),
-              ),
-            ),
-          ],
-        ),
-      );
+      ],
+    ),
+  );
 }

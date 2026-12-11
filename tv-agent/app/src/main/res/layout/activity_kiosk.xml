@@ -141,21 +141,9 @@
             android:text="@string/pairing_title" />
 
         <TextView
-            android:id="@+id/pairingCode"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:fontFamily="@font/jetbrains_mono_bold"
-            android:includeFontPadding="false"
-            android:letterSpacing="0.18"
-            android:textColor="@color/accent_primary"
-            android:textSize="104sp"
-            android:text="000000" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="24dp"
             android:fontFamily="@font/plus_jakarta_regular"
             android:textColor="@color/tv_outline"
             android:textSize="24sp"

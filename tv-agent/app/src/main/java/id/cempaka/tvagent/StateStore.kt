@@ -23,6 +23,21 @@ class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddres
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    init {
+        if (prefs.contains(KEY_TOKEN) && !prefs.getBoolean(KEY_SERVER_REGISTERED, false)) {
+            prefs.edit()
+                .remove(KEY_TOKEN)
+                .remove(KEY_STATION)
+                .remove(KEY_SESSION)
+                .remove(KEY_CUSTOMER)
+                .remove(KEY_STARTED)
+                .remove(KEY_END)
+                .remove(KEY_PHASE)
+                .putString(KEY_MODE, DisplayMode.PAIRING.name)
+                .commit()
+        }
+    }
+
     private val _state = MutableStateFlow(load())
 
     /** State terkini. Satu sumber untuk UI dan server HTTP. */
@@ -48,7 +63,11 @@ class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddres
 
     /** Token yang harus dibawa setiap perintah operator. Null = belum pair. */
     override val currentToken: String?
-        get() = prefs.getString(KEY_TOKEN, null)
+        get() = if (prefs.getBoolean(KEY_SERVER_REGISTERED, false)) {
+            prefs.getString(KEY_TOKEN, null)
+        } else {
+            null
+        }
 
     /** Alias yang lebih deskriptif untuk pemanggil di luar [Pairing]. */
     val deviceToken: String? get() = currentToken
@@ -66,7 +85,10 @@ class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddres
         }
 
     override fun onPaired(token: String, stationCode: String) {
-        prefs.edit().putString(KEY_TOKEN, token).commit()
+        prefs.edit()
+            .putString(KEY_TOKEN, token)
+            .putBoolean(KEY_SERVER_REGISTERED, true)
+            .commit()
         update(
             _state.value.copy(
                 mode = DisplayMode.IDLE,
@@ -82,7 +104,10 @@ class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddres
      * PRD §10 mewajibkan token dapat dicabut.
      */
     fun unpair() {
-        prefs.edit().remove(KEY_TOKEN).commit()
+        prefs.edit()
+            .remove(KEY_TOKEN)
+            .remove(KEY_SERVER_REGISTERED)
+            .commit()
         update(AgentState.UNPAIRED)
     }
 
@@ -170,6 +195,7 @@ class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddres
         const val PREFS = "cempaka_tv_agent"
         const val KEY_API_BASE = "api_base_url"
         const val KEY_TOKEN = "device_token"
+        const val KEY_SERVER_REGISTERED = "server_registered"
         const val KEY_UID = "device_uid"
         const val KEY_MODE = "mode"
         const val KEY_PHASE = "phase"

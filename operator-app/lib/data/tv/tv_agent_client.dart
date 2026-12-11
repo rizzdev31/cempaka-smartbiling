@@ -55,24 +55,26 @@ class TvAgentClient {
 
   // ── Pairing ───────────────────────────────────────────────────────
 
-  /// Tukar kode yang tampil di layar TV dengan device token.
+  /// Pasangkan memakai kode enrollment station; token terbit dari Laravel.
   ///
   /// [stationCode] menjadi identitas station pada agen. Setelah ini, agen
   /// **menolak** perintah untuk station lain — itu yang mencegah perintah
   /// salah sasaran mengubah label TV diam-diam.
   Future<TvLink> pair({
     required String baseUrl,
-    required String code,
+    required String enrollmentCode,
     required String stationId,
     required String stationCode,
+    required String idempotencyKey,
   }) async {
     final json = await _send(
       method: 'POST',
       baseUrl: baseUrl,
       path: '/pair',
       body: {
-        'code': code,
+        'enrollment_code': enrollmentCode,
         'station_code': stationCode,
+        'idempotency_key': idempotencyKey,
         'sender_time': DateTime.now().millisecondsSinceEpoch,
       },
     );

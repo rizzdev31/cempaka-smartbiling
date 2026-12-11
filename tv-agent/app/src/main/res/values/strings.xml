@@ -14,8 +14,8 @@
 begitu gambarnya masuk.</string>
     <string name="awaiting_hdmi_manual">Tekan tombol SOURCE di remote kalau layar tidak berpindah sendiri.</string>
 
-    <string name="pairing_title">Belum dipasangkan</string>
-    <string name="pairing_hint">Masukkan kode ini di aplikasi operator</string>
+    <string name="pairing_title">TV belum dipasangkan</string>
+    <string name="pairing_hint">Operator: masukkan kode pendaftaran station dari Laravel Admin</string>
     <string name="pairing_waiting">Menunggu operator…</string>
 
     <string name="reclaim_channel_name">Sesi berakhir</string>

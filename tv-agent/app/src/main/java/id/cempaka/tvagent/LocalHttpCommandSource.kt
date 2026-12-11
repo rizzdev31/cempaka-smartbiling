@@ -3,6 +3,7 @@ package id.cempaka.tvagent
 import android.content.Context
 import android.util.Log
 import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.runBlocking
 
 /**
  * Server HTTP di TV — operator mengirim perintah langsung lewat LAN.
@@ -16,7 +17,7 @@ import fi.iki.elonen.NanoHTTPD
  * | Metode | Path | Auth | Guna |
  * |---|---|---|---|
  * | GET | `/health` | tidak | identitas + kemampuan perangkat. Dipakai operator untuk menemukan TV lewat subnet scan |
- * | POST | `/pair` | kode | tukar kode pairing jadi device token |
+ * | POST | `/pair` | kode enrollment | daftar ke Laravel dan tukar token |
  * | GET | `/state` | token | state yang sedang ditampilkan |
  * | POST | `/session` | token | mulai / perbarui sesi |
  * | DELETE | `/session` | token | akhiri sesi |
@@ -85,7 +86,6 @@ class LocalHttpCommandSource(
             method == Method.POST && path == "/unpair" ->
                 requireToken(session) {
                     store.unpair()
-                    pairing.regenerate()
                     ok(mapOf("unpaired" to true))
                 }
 
@@ -139,26 +139,52 @@ class LocalHttpCommandSource(
     }
 
     private fun pair(session: IHTTPSession): Response {
-        if (pairing.isLocked) {
-            return error(
-                Response.Status.FORBIDDEN,
-                "PAIRING_LOCKED",
-                "Terlalu banyak kode salah. Mulai ulang aplikasi di TV.",
-            )
-        }
-
         val body = body(session)
-        val token = pairing.tryPair(
-            submittedCode = body.string("code"),
-            stationCode = body.string("station_code"),
-        )
+        val enrollmentCode = body.string("enrollment_code")
             ?: return error(
-                Response.Status.UNAUTHORIZED,
-                "PAIRING_CODE_INVALID",
-                "Kode pairing salah.",
+                Response.Status.BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "Kode pendaftaran wajib.",
+            )
+        val stationCode = body.string("station_code")
+            ?: return error(
+                Response.Status.BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "Kode station wajib.",
+            )
+        val idempotencyKey = body.string("idempotency_key")
+            ?: return error(
+                Response.Status.BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "Idempotency-Key wajib.",
             )
 
         body.long("sender_time")?.let { TimeSync.sync(it) }
+
+        val caps = DeviceCapabilities.read(context)
+        val registration = try {
+            runBlocking {
+                AgentApp.of(context).backendDevices.register(
+                    enrollmentCode = enrollmentCode,
+                    expectedStationCode = stationCode,
+                    deviceUid = store.deviceUid,
+                    capabilities = caps,
+                    idempotencyKey = idempotencyKey,
+                )
+            }
+        } catch (e: DeviceApiException) {
+            Log.w(TAG, "Pendaftaran device ditolak: ${e.code}")
+            return error(statusFor(e.httpStatus), e.code, e.message)
+        }
+
+        val token = pairing.installServerToken(registration.token, registration.stationCode)
+            ?: return error(
+                Response.Status.SERVICE_UNAVAILABLE,
+                "SERVER_RESPONSE_INVALID",
+                "Server tidak mengembalikan token atau kode station yang sah.",
+            )
+
+        AgentService.start(context)
 
         return ok(
             mapOf(
@@ -287,8 +313,18 @@ class LocalHttpCommandSource(
     private fun notPaired() = error(
         Response.Status.FORBIDDEN,
         "DEVICE_NOT_PAIRED",
-        "TV belum dipasangkan. Masukkan kode yang tampil di layar TV.",
+        "TV belum didaftarkan. Pasangkan dari Operator memakai kode Laravel Admin.",
     )
+
+    private fun statusFor(httpStatus: Int): Response.Status = when (httpStatus) {
+        400 -> Response.Status.BAD_REQUEST
+        401 -> Response.Status.UNAUTHORIZED
+        403 -> Response.Status.FORBIDDEN
+        409 -> Response.Status.CONFLICT
+        422 -> Response.Status.BAD_REQUEST
+        429 -> Response.Status.TOO_MANY_REQUESTS
+        else -> Response.Status.SERVICE_UNAVAILABLE
+    }
 
     private fun ok(payload: Map<String, Any?>): Response = cors(
         newFixedLengthResponse(Response.Status.OK, MIME_JSON, Json.encode(payload))
@@ -335,11 +371,10 @@ class LocalHttpCommandSource(
          *   3. operator menekan "Pasangkan"-> POST /pair dikirim lewat
          *                                     koneksi yang sudah mati
          *
-         * Hasilnya `ERR_INVALID_HTTP_RESPONSE` di browser. Dan karena POST
-         * tidak idempotent, Chrome TIDAK mengulanginya di koneksi baru —
-         * padahal request-nya kadang sempat sampai dan TV benar-benar
-         * terpasang. Itu sumber keadaan "TV terhubung tapi operator bilang
-         * belum", yang kemudian buntu karena kode pairing sekali pakai.
+         * Hasilnya `ERR_INVALID_HTTP_RESPONSE` di browser. Chrome tidak
+         * mengulang POST itu pada koneksi baru. Jika TV menerima request
+         * tetapi balasannya hilang, operator dapat mencoba lagi dengan
+         * idempotency key yang sama selama sheet pairing masih terbuka.
          *
          * Keep-alive tidak memberi manfaat apa pun di sini: ini kanal
          * kendali dengan beberapa request pendek, bukan pemuatan halaman
