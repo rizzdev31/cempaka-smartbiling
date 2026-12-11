@@ -5052,3 +5052,46 @@ secara otomatis pada reboot yang diuji; TV fisik belum diuji. Reverb belum
 digunakan.
 
 **Next step** — ulangi uji boot dan heartbeat pada TV fisik dengan Wi-Fi lokasi.
+
+### 2026-12-11 — Kerja 25 Nov di-commit; LXC 108 ternyata kosong
+
+**Dikerjakan**
+- Memverifikasi ulang klaim test 25 Nov sebelum commit. `DeviceTest` **22/22
+  lulus, 69 assertion, 23,4 detik**.
+- Pekerjaan enrollment TV 25 Nov (28 file) di-commit sebagai `b8a5340`.
+  `tv-agent/video-tvagent.mp4` (6,8 MB) **sengaja tidak di-commit** — tidak
+  dirujuk kode apa pun; asset yang dipakai aplikasi adalah
+  `res/raw/intro_tvagent.mp4` yang sudah ada di repo.
+- `SYNC.md` dirapikan: versi kontrak masih `DRAFT 20` padahal CHANGELOG sudah
+  menambah DRAFT 21, dan tabel riwayat belum punya baris 25 Nov.
+
+**Temuan — LXC 108 sudah ada tapi kosong.** `pct list` di node `pve`
+menunjukkan VMID 108 `cempaka-smartbiling` **running**, dibuat 14 Nov 22:28
+persis sesuai `docs/DEPLOY-LXC.md` §2 (2 core, 2048 MB, `data-ssd` 16 GB,
+static `192.168.0.108/24`, `onboot 1`). Tapi isinya masih Debian 13 telanjang:
+`/var/www` kosong, php/nginx/mariadb/composer/git belum terpasang, tidak ada
+service jalan. Jangan mengira backend sudah hidup di sana.
+
+**Temuan — MariaDB XAMPP tidak terpasang sebagai service Windows.** Setelah
+laptop reboot, `mysqld` mati dan 22 test gagal dengan
+`SQLSTATE[HY000] [2002] target machine actively refused it` (bukan `[1045]
+Access denied` yang sudah tercatat sebelumnya — penyebabnya beda, gejalanya
+mirip). Nyalakan dengan:
+
+```bash
+/c/xampp/mysql/bin/mysqld.exe --defaults-file=C:/xampp/mysql/bin/my.ini --standalone
+```
+
+**Files changed** — `SYNC.md`, catatan ini. Tidak ada perubahan kode.
+
+**DB changes** — tidak ada. **API/Events** — tidak berubah.
+
+**Tests** — backend `DeviceTest` 22/22 (69 assertion). Flutter dan TV Agent
+belum dijalankan ulang di sesi ini; angkanya masih dari 25 Nov.
+
+**Known issues** — Reverb belum ada di Flutter maupun Kotlin; TV fisik belum
+diuji; LXC 108 masih kosong.
+
+**Next step** — isi LXC 108 per `docs/DEPLOY-LXC.md` §3 sebagai server uji di
+lokasi (PHP 8.4, MariaDB, nginx **:8000**, 4 systemd unit), supaya uji boot +
+heartbeat TV fisik tidak bergantung pada laptop yang tidur dan IP DHCP.
