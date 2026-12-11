@@ -2366,3 +2366,83 @@ Tanpa ini, `GET https://domain/admin` menjawab `Location: http://domain/login`
 - **OD-040 NEEDS DECISION — redirect HTTP→HTTPS di proxy.** Jalur domain
   masih menjawab HTTP polos. Tempatnya di proxy/Cloudflare ("Always Use
   HTTPS"), bukan di Laravel.
+
+---
+
+## DEC-054 — Identitas TV diturunkan dari ANDROID_ID, bukan UUID acak
+**Tanggal:** 11 Des 2026 · **Status:** APPROVED · **Memperbaiki:** pairing hilang setiap APK dipasang ulang
+
+Laporan user 11 Des: TV agent yang sudah didaftarkan lewat PIN tidak
+mempertahankan kredensialnya.
+
+### Apa yang sebenarnya terjadi
+
+Diuji di emulator, dan dugaan awalnya salah:
+
+| Kejadian | Kredensial bertahan? |
+|---|---|
+| Proses dimatikan paksa | **ya** |
+| Reboot perangkat | **ya** — aplikasi hidup sendiri lewat `BOOT_COMPLETED` |
+| Data aplikasi terhapus (pasang ulang, clear data) | **tidak** |
+
+Jadi bukan mati listrik. Yang mematikannya adalah hilangnya data aplikasi —
+dan penyebabnya bukan token, tapi **identitas**.
+
+`device_uid` dulu adalah `UUID.randomUUID()` yang hanya hidup di
+SharedPreferences, dengan `allowBackup="false"` sehingga tidak ada jalur
+pemulihan. Sekali data hilang, TV fisik yang sama memperkenalkan diri sebagai
+**perangkat baru**.
+
+### Kenapa itu mengunci station, bukan hanya minta pairing ulang
+
+`DeviceService::register` menolak station yang sudah dipegang device lain:
+
+```
+409 STATION_HAS_DEVICE — "Station ST01 sudah dipakai TV lain. Cabut dulu yang lama."
+```
+
+Komentar di kode itu sendiri berasumsi uid stabil: *"Mendaftarkan ulang TV
+yang SAMA (device_uid cocok) tetap boleh: itu kejadian normal saat APK
+dipasang ulang."* Server dirancang benar; klien tidak pernah memenuhi
+asumsinya. Hasilnya: pasang ulang → uid baru → baris lama tetap memegang
+station → pairing ulang ditolak oleh hantu TV itu sendiri.
+
+### Aturan baru
+
+```
+1. nilai tersimpan          -> selalu menang
+2. sha256(ANDROID_ID)[0:12] -> bertahan melewati pasang ulang
+3. UUID acak                -> hanya kalau ANDROID_ID tidak sah
+```
+
+- **Nilai tersimpan menang** supaya TV yang hari ini sudah terpasang tidak
+  berganti identitas hanya karena aplikasinya diperbarui — itu akan
+  menciptakan masalah yang sedang diperbaiki. Terbukti di emulator: setelah
+  APK diperbarui, uid dan pairing tidak berubah.
+- **Di-hash, tidak mentah.** ANDROID_ID adalah pengenal perangkat, dan uid
+  ini terkirim ke server serta masuk log.
+- **ANDROID_ID yang terkenal rusak ditolak** (`9774d56d682e549c` dan
+  kawan-kawan): beberapa image lama mengembalikan nilai sama untuk semua
+  perangkat, dan dua TV dengan uid identik akan saling menendang dari station
+  yang sama — jauh lebih buruk daripada sekadar pairing ulang.
+
+Konsekuensi yang diterima: uid acak yang sudah ada **tetap** sampai data
+terhapus satu kali. Jadi satu pergantian identitas terakhir masih akan
+terjadi pada install lama, sesudahnya stabil.
+
+Token sendiri tetap tidak bisa bertahan melewati penghapusan data — ia
+rahasia. Yang diperbaiki adalah agar pairing ulang **berhasil**, bukan
+ditolak 409.
+
+### Masih terbuka
+
+- **OD-041 NEEDS DECISION — tidak ada cara mencabut device dari station.**
+  Tidak ada di API (`routes/api.php` hanya punya `index`, `register`,
+  `heartbeat`, `me/state`), tidak ada di Admin Web, tidak ada artisan
+  command. Pesan 409 menyuruh "cabut dulu yang lama" — tindakan yang tidak
+  ada di sistem. Satu-satunya jalan sekarang: `POST /unpair` di TV itu
+  sendiri, yang menuntut token yang justru sudah hilang. Kalau sebuah TV
+  kehilangan identitasnya (install lama, reset pabrik, ANDROID_ID tidak
+  sah), station itu **tidak bisa dipulihkan tanpa membedah database**.
+  Perlu diputuskan: endpoint pencabutan untuk OWNER/ADMIN, atau tombol di
+  Admin Web, beserta siapa yang boleh menekannya.

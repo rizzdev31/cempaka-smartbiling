@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * `commit()` sinkron pada perubahan penting — kalau TV mati listrik sedetik
  * setelah sesi dimulai, `end_at` harus sudah ada di disk.
  */
-class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddressStore {
+class StateStore(private val context: Context) : TokenHolder, AgentStateHolder, ServerAddressStore {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -89,12 +89,32 @@ class StateStore(context: Context) : TokenHolder, AgentStateHolder, ServerAddres
      * ID device yang stabil antar restart, dipakai operator untuk mengenali
      * TV yang sama walau IP-nya berubah.
      */
+    /**
+     * Identitas TV, bertahan melewati pemasangan ulang aplikasi.
+     *
+     * Aturannya ada di [DeviceUid]; di sini hanya pengambilan nilai dan
+     * penyimpanannya. Hasilnya SELALU disimpan, termasuk saat diturunkan dari
+     * ANDROID_ID, supaya identitas tidak ikut berubah kalau cara
+     * penurunannya suatu saat diubah.
+     */
     val deviceUid: String
-        get() = prefs.getString(KEY_UID, null) ?: run {
-            val generated = "tv-" + java.util.UUID.randomUUID()
-                .toString().replace("-", "").take(12)
-            prefs.edit().putString(KEY_UID, generated).commit()
-            generated
+        get() {
+            val tersimpan = prefs.getString(KEY_UID, null)
+            val uid = DeviceUid.resolve(
+                stored = tersimpan,
+                androidId = android.provider.Settings.Secure.getString(
+                    context.contentResolver,
+                    android.provider.Settings.Secure.ANDROID_ID,
+                ),
+                random = {
+                    "tv-" + java.util.UUID.randomUUID()
+                        .toString().replace("-", "").take(12)
+                },
+            )
+            if (uid != tersimpan) {
+                prefs.edit().putString(KEY_UID, uid).commit()
+            }
+            return uid
         }
 
     override fun onPaired(token: String, stationCode: String) {
